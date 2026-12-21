@@ -1,16 +1,9 @@
 name: Publish image
 
-# Every change to what goes into the image is tested, built for both processor types and published.
+# Tests the admin code, builds the image for both processor types and publishes it to ghcr.io.
+# Manual only, as in this fork's other projects: merging to main builds nothing. When main is
+# ready to go live, run it from the Actions tab on main. (Upstream runs it on every push to main.)
 on:
-  push:
-    branches: [main]
-    paths:
-      - Dockerfile
-      - .dockerignore
-      - admin/**
-      - suite/**
-      - UPSTREAM-LICENSE
-      - .github/workflows/publish.yml
   workflow_dispatch:
 
 permissions:
@@ -26,7 +19,13 @@ env:
 
 jobs:
   image:
+    # Only main is published; run from another branch, it does nothing. To check a branch, run Tests.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    env:
+      # Optional repository secrets. Without NTFY_URL no message is sent.
+      NTFY_URL: ${{ secrets.NTFY_URL }}
+      NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
     # Every action is pinned to an exact commit, so a moved version tag cannot change what publishes the image.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -63,3 +62,15 @@ jobs:
             index,manifest:org.opencontainers.image.description=${{ env.DESCRIPTION }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Notify via ntfy
+        if: always() && env.NTFY_URL != ''
+        env:
+          STATUS: ${{ job.status }}
+          VERSION: ${{ steps.version.outputs.date }}
+        run: |
+          curl -s \
+            -H "Authorization: Bearer $NTFY_TOKEN" \
+            -H "Title: NestUnifi image - $STATUS" \
+            -H "Tags: $([ "$STATUS" = success ] && echo white_check_mark || echo x)" \
+            -d "Image $VERSION (${GITHUB_SHA::7}) $STATUS on branch $GITHUB_REF_NAME" \
+            "$NTFY_URL"

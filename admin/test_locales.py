@@ -15,6 +15,11 @@ DYNAMIC = ()
 PLACEHOLDER = re.compile(r"\{(\w+)\}")
 CALL = re.compile(r"""(?<![\w.$])t\(\s*["']([^"']+)["']""")
 ATTRIBUTE = re.compile(r"""data-i18n(?:-title|-aria-label)?=["']([^"']+)["']""")
+# A key written down to be translated later, as in a table of the problems the page knows.
+KEYLIKE = re.compile(r"""["']([a-z][A-Za-z0-9]*(?:\.[a-z][A-Za-z0-9]*)+)["']""")
+STRING = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
+# Words that occur in Dutch sentences and never in English ones.
+DUTCH = re.compile(r"\b(het|een|niet|naar|je|wordt|geen|voor|bij|deze|zijn|kies|opnieuw|toevoegen)\b|’s\b", re.I)
 
 
 def unique(pairs):
@@ -38,9 +43,16 @@ def family(key):
     return key
 
 
-def used():
-    keys = set(CALL.findall((HERE / "app.js").read_text(encoding="utf-8")))
-    return keys | set(ATTRIBUTE.findall((HERE / "index.html").read_text(encoding="utf-8")))
+def script():
+    return (HERE / "app.js").read_text(encoding="utf-8")
+
+
+def used(namespaces):
+    """Every key the page names: in t() calls, in data-i18n attributes, and as a string in a namespace of the
+    dictionaries."""
+    code = script()
+    keys = set(CALL.findall(code)) | set(ATTRIBUTE.findall((HERE / "index.html").read_text(encoding="utf-8")))
+    return keys | {key for key in KEYLIKE.findall(code) if key.split(".")[0] in namespaces}
 
 
 class Dictionaries(unittest.TestCase):
@@ -71,15 +83,23 @@ class Dictionaries(unittest.TestCase):
                 with self.subTest(key=key):
                     self.assertIn(family(key) + ".other", self.words["en"])
 
+    def namespaces(self):
+        return {key.split(".")[0] for key in self.words["en"]}
+
     def test_every_word_the_page_asks_for_exists(self):
         families = {family(key) for key in self.words["en"]}
-        self.assertEqual({key for key in used() if key not in families}, set())
+        self.assertEqual({key for key in used(self.namespaces()) if key not in families}, set())
 
     def test_every_word_is_in_use(self):
-        asked = used()
+        asked = used(self.namespaces())
         unused = {key for key in self.words["en"]
                   if family(key) not in asked and not any(key.startswith(prefix) for prefix in DYNAMIC)}
         self.assertEqual(unused, set())
+
+    def test_no_dutch_left_in_the_script(self):
+        """Text the page shows comes from the dictionaries. Comments may mention anything."""
+        code = "\n".join(line for line in script().splitlines() if not line.lstrip().startswith("//"))
+        self.assertEqual([text for text in STRING.findall(code) if DUTCH.search(text)], [])
 
 
 class Shipping(unittest.TestCase):

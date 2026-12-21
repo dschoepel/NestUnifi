@@ -27,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves the
 import cast
 import google_api
 import mixer
+import webhooks
 from mixer import describe
 
 PRIVATE = Path("private")
@@ -955,7 +956,11 @@ def notice_settings(data):
             usable = False
         if not usable or len(url) > 500 or re.search(r"[\s\x00-\x1f]", url):
             raise Problem("Vul een webadres in dat begint met http:// of https://.")
-    return {"url": url, "events": sorted(set(events)), "health": bool(data.get("health"))}
+    settings = {"url": url, "events": sorted(set(events)), "health": bool(data.get("health"))}
+    # The language of the messages. Kept only once chosen; without it they are in webhooks.DEFAULT.
+    if data.get("language") in webhooks.LANGUAGES:
+        settings["language"] = data["language"]
+    return settings
 
 
 def notices():
@@ -967,8 +972,11 @@ def notices():
         return {"url": "", "events": [], "health": False}
 
 
-def send_notice(url, event, title, text, camera_name=None):
-    """One JSON message to the webhook. `text` and `content` repeat the message for services that read only those."""
+def send_notice(url, event, title, text, camera_name=None, language=None):
+    """One JSON message to the webhook. `text` and `content` repeat the message for services that read only those.
+    With a language, the message is sent in that language."""
+    if language:
+        text = webhooks.translate(text, language)
     body = {"title": title, "message": text, "event": event, "text": text, "content": text,
             "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
     if camera_name:
@@ -985,7 +993,8 @@ def notify(action, req):
         if not settings["url"]:
             raise Problem("Vul eerst een webadres in en sla het op.")
         try:
-            send_notice(settings["url"], "test", "NestUnifi", "Dit is een testmelding van NestUnifi.")
+            send_notice(settings["url"], "test", "NestUnifi", "Dit is een testmelding van NestUnifi.",
+                        language=settings.get("language", webhooks.DEFAULT))
         except (OSError, ValueError, http.client.HTTPException) as exc:
             code = getattr(exc, "code", None)
             raise Problem("De testmelding is niet aangekomen" + (" (HTTP %d)" % code if isinstance(code, int) else "") +
@@ -1065,7 +1074,8 @@ def watch():
             def send(event, title, text, camera_name=None):
                 try:
                     if settings["url"]:
-                        send_notice(settings["url"], event, title, text, camera_name)
+                        send_notice(settings["url"], event, title, text, camera_name,
+                                    language=settings.get("language", webhooks.DEFAULT))
                 except (OSError, ValueError, http.client.HTTPException):
                     print("NestUnifi: de webhook nam een melding niet aan", file=sys.stderr)
             watch_events(state, settings, send)

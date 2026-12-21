@@ -263,6 +263,7 @@
   "steps.link": "Camera’s koppelen",
   "steps.cameras": "Camera’s toevoegen",
   "notify.urlLabel": "Webadres van je webhook",
+  "notify.language": "Taal van de meldingen",
   "notify.chime": "Aanbellen",
   "notify.person": "Persoon gezien",
   "notify.motion": "Beweging",
@@ -288,5 +289,17 @@
   "backup.helpExplain": "Het diagnosebestand bevat de versie, de toestand van elk onderdeel en de laatste logregels. Wachtwoorden, sleutels en de koppeling met Google staan er niet in; de namen en netwerkadressen van je camera’s wel. Voeg het toe als je een probleem meldt.",
   "backup.diagnose": "Diagnose downloaden",
   "start.finishing": "Koppeling met Google afronden. Dit kan een minuut duren…",
-  "start.noConsent": "Google heeft geen toestemming doorgegeven. Start de stap opnieuw."
+  "start.noConsent": "Google heeft geen toestemming doorgegeven. Start de stap opnieuw.",
+  "event.chime": "Er wordt aangebeld bij {name}.",
+  "event.person": "Persoon gezien bij {name}.",
+  "event.motion": "Beweging bij {name}.",
+  "event.googleRejected": "Google accepteert de koppeling van NestUnifi niet meer. De camera's krijgen geen beeld. Open de beheerpagina om de koppeling te herstellen.",
+  "event.googleWorks": "De koppeling met Google werkt weer.",
+  "event.linkExpiring": "De koppeling met Google verloopt binnen twee dagen, omdat de inlog-app in Google Cloud nog op Testing staat. Kies daar bij Audience voor Publish app en koppel daarna opnieuw op de beheerpagina.",
+  "event.eventsBroken": "NestUnifi kan het meldingskanaal van Google niet lezen. Bewegingen komen niet aan in Protect. Open de beheerpagina om het te herstellen.",
+  "event.eventsWork": "Het meldingskanaal van Google werkt weer.",
+  "event.noVideo": "{name} geeft geen beeld.",
+  "event.videoBack": "{name} geeft weer beeld.",
+  "event.update": "NestUnifi {version} is beschikbaar. Draai sh install.sh opnieuw om bij te werken.",
+  "event.test": "Dit is een testmelding van NestUnifi."
 }

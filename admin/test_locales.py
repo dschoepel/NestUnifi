@@ -11,8 +11,9 @@ LOCALES = HERE / "locales"
 LANGUAGES = ("en", "nl")
 PLURALS = (".zero", ".one", ".two", ".few", ".many", ".other")
 # Keys the code builds instead of naming them, by prefix. Each one belongs to a documented family:
-# server error codes and Google setup steps, which test_errors checks against errors.py.
-DYNAMIC = ("error.", "googleStep.")
+# server error codes and Google setup steps, which test_errors checks against errors.py, and webhook messages,
+# which the worker sends and test_webhooks checks against webhooks.py.
+DYNAMIC = ("error.", "googleStep.", "event.")
 PLACEHOLDER = re.compile(r"\{(\w+)\}")
 CALL = re.compile(r"""(?<![\w.$])t\(\s*["']([^"']+)["']""")
 ATTRIBUTE = re.compile(r"""data-i18n(?:-title|-aria-label)?=["']([^"']+)["']""")

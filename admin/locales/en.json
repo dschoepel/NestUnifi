@@ -263,6 +263,7 @@
   "steps.link": "Link cameras",
   "steps.cameras": "Add cameras",
   "notify.urlLabel": "Your webhook's web address",
+  "notify.language": "Language of the messages",
   "notify.chime": "Doorbell rings",
   "notify.person": "Person seen",
   "notify.motion": "Motion",
@@ -288,5 +289,17 @@
   "backup.helpExplain": "The diagnostics file contains the version, the state of each component and the latest log lines. Passwords, keys and the Google link aren't in it; your cameras' names and network addresses are. Attach it when you report a problem.",
   "backup.diagnose": "Download diagnostics",
   "start.finishing": "Finishing the Google link. This can take a minute…",
-  "start.noConsent": "Google didn't pass on permission. Start the step again."
+  "start.noConsent": "Google didn't pass on permission. Start the step again.",
+  "event.chime": "The doorbell rang at {name}.",
+  "event.person": "Person seen at {name}.",
+  "event.motion": "Motion at {name}.",
+  "event.googleRejected": "Google no longer accepts NestUnifi's link. The cameras get no video. Open the admin page to repair the link.",
+  "event.googleWorks": "The Google link works again.",
+  "event.linkExpiring": "The Google link expires within two days because the sign-in app in Google Cloud is still in Testing. Under Audience there, choose Publish app, then link again on the admin page.",
+  "event.eventsBroken": "NestUnifi can't read Google's event channel. Motion doesn't reach Protect. Open the admin page to repair it.",
+  "event.eventsWork": "Google's event channel works again.",
+  "event.noVideo": "{name} has no video.",
+  "event.videoBack": "{name} has video again.",
+  "event.update": "NestUnifi {version} is available. Run sh install.sh again to update.",
+  "event.test": "This is a test notification from NestUnifi."
 }

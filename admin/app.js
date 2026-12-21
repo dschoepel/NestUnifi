@@ -765,12 +765,18 @@ function renderNotify(s) {
     row.append(check, t(title));
     return row;
   });
+  // The language of the messages themselves, apart from the language of this page. English until chosen.
+  const languageLabel = make("label", t("notify.language")), language = make("select");
+  language.id = languageLabel.htmlFor = "notifyLanguage";
+  for (const [code, name] of Object.entries(languages)) language.add(new Option(name, code));
   const chosen = () => checks.map(row => row.firstChild).filter(check => check.checked).map(check => check.value);
   const fill = settings => {
     url.value = settings.url;
+    language.value = settings.language in languages ? settings.language : "en";
     for (const row of checks) row.firstChild.checked = row.firstChild.value === "health" ? settings.health : settings.events.includes(row.firstChild.value);
   };
-  const save = async () => fill(await api("notify", {url: url.value, events: chosen().filter(v => v !== "health"), health: chosen().includes("health")}));
+  const save = async () => fill(await api("notify", {url: url.value, events: chosen().filter(v => v !== "health"),
+    health: chosen().includes("health"), language: language.value}));
   const row = submit(t("common.save")), tryOut = button(t("notify.saveTest"), () => {
     if (form.reportValidity()) act(form, t("notify.sending"), async status => { await save(); await api("notifytest"); status.textContent = t("notify.sent"); });
   });
@@ -780,7 +786,7 @@ function renderNotify(s) {
     e.preventDefault();
     act(form, t("setup.saving"), async status => { await save(); status.textContent = url.value ? t("notify.saved") : t("notify.savedOff"); });
   };
-  form.append(label, url, ...checks, row, note);
+  form.append(label, url, languageLabel, language, ...checks, row, note);
   box.append(make("h2", t("notify.title")), make("p", t("notify.explain")), form);
   act(form, t("notify.loading"), async () => fill(await api("notify")));
 }

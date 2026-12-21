@@ -1,5 +1,5 @@
 """Webhook messages in the chosen language: every message the worker sends is recognized, both languages have its
-words, and the worker stores the choice and sends in it."""
+words, and the worker stores the choice and sends in it. Also the names the worker gives what has none."""
 import ast
 import http.server
 import itertools
@@ -8,6 +8,7 @@ import re
 import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import webhooks
 import worker
@@ -124,6 +125,30 @@ class Worker(unittest.TestCase):
                                                         "Er wordt aangebeld bij Voordeur."])
         self.assertEqual({(m["event"], m["camera"], m["text"] == m["message"] == m["content"]) for m in got},
                          {("chime", "Voordeur", True)})
+
+
+class DefaultNames(unittest.TestCase):
+    def test_unnamed_devices_are_named_in_the_pages_language(self):
+        devices = [{"device_id": "enterprises/p/devices/a", "type": "DOORBELL", "name": ""},
+                   {"device_id": "enterprises/p/devices/b", "type": "CAMERA", "name": "b"},
+                   {"device_id": "enterprises/p/devices/c", "type": "CAMERA", "name": "Tuin"}]
+        with patch.multiple(worker, inventory=lambda: devices, read=lambda path: {"cameras": []}):
+            names = lambda language: [d["name"] for d in worker.available(language)["available"]]
+            self.assertEqual(names("en"), ["Doorbell", "Camera", "Tuin"])
+            self.assertEqual(names("nl"), ["Deurbel", "Camera", "Tuin"])
+            self.assertEqual(names(None), ["Deurbel", "Camera", "Tuin"])  # A page that sends no language, as upstream's.
+
+    def test_the_combined_view_title(self):
+        self.assertEqual(worker.default_name("kind.mix", "en"), "Combined view")
+        self.assertEqual(worker.default_name("kind.mix", "nl"), "Samengesteld beeld")
+        self.assertEqual(worker.default_name("kind.mix", "<script>"), "Samengesteld beeld")
+
+    def test_the_page_sends_its_language_where_the_worker_names_things(self):
+        script = (HERE / "app.js").read_text(encoding="utf-8")
+        self.assertEqual(len(re.findall(r'api\("discover"\)', script)), 0)
+        self.assertEqual(len(re.findall(r'api\("discover", \{language: lang\}\)', script)), 2)
+        self.assertIn('api("cast", {...(cam.trial ? {ids: cam.trial} : {id: cam.id}), address: choice.value, language: lang})',
+                      script)
 
 
 if __name__ == "__main__":

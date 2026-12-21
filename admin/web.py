@@ -102,8 +102,11 @@ class Handler(BaseHTTPRequestHandler):
         return not ipaddress.ip_address(self.client_address[0]).is_global
 
     def refuse(self):
-        self.reply(403, "Open NestUnifi vanaf je thuisnetwerk via het IP-adres van dit systeem. Gebruik je een eigen "
-                        "hostnaam, zet die dan in NESTUNIFI_HOSTNAMES.".encode(), "text/plain; charset=utf-8")
+        # A page without the dictionaries, so it says it in both languages.
+        self.reply(403, ("Open NestUnifi from your home network at this system's IP address. If you use a host name of "
+                         "your own, add it to NESTUNIFI_HOSTNAMES.\n\n"
+                         "Open NestUnifi vanaf je thuisnetwerk via het IP-adres van dit systeem. Gebruik je een eigen "
+                         "hostnaam, zet die dan in NESTUNIFI_HOSTNAMES.\n").encode(), "text/plain; charset=utf-8")
 
     def video(self, camera, part, shared=False):
         request = urllib.request.Request(MEDIA + camera + "/" + part, headers={"Authorization": "Bearer " + MEDIA_KEY})

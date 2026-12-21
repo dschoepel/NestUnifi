@@ -72,7 +72,10 @@ class Routes(unittest.TestCase):
         port = self.host.rsplit(":", 1)[1]
         rebound = {"Host": "attacker.example:" + port, "Origin": "http://attacker.example:" + port,
                    "X-NestUnifi": "1", "Content-Type": "application/json"}
-        self.assertEqual(self.request("GET", "/", **rebound)[0], 403)
+        status, page = self.request("GET", "/", **rebound)
+        self.assertEqual(status, 403)
+        self.assertIn(b"from your home network", page)  # The refusal has no dictionaries: it says it in both languages.
+        self.assertIn(b"vanaf je thuisnetwerk", page)
         self.assertEqual(self.request("GET", "/live/cam-a/index.m3u8", **rebound)[0], 403)
         self.assertEqual(self.request("POST", "/api/list", "{}", **rebound)[0], 403)
         self.assertEqual(Worker.seen, [])

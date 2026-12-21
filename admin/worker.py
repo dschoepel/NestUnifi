@@ -378,14 +378,25 @@ def inventory():
             and d["type"] in ("CAMERA", "DOORBELL", "DISPLAY")]
 
 
-def available():
+def default_name(key, language):
+    """A name from the page's dictionary, for something Google or the owner left unnamed. Dutch, as upstream had it,
+    when the page sends no language."""
+    try:
+        return webhooks.words(language if language in webhooks.LANGUAGES else "nl")[key]
+    except (OSError, ValueError, KeyError):
+        return {"kind.doorbell": "Deurbel", "kind.camera": "Camera", "kind.display": "Nest Hub",
+                "kind.mix": "Samengesteld beeld"}[key]
+
+
+def available(language=None):
     configured = {c["device_id"] for c in read(BRIDGE)["cameras"]}
     result = []
     for dev in inventory():
         if dev["device_id"] not in configured:
             label = dev["name"]
             if not label or label == dev["device_id"].rsplit("/", 1)[-1]:
-                label = {"DISPLAY": "Nest Hub", "DOORBELL": "Deurbel", "CAMERA": "Camera"}[dev["type"]]
+                label = default_name({"DISPLAY": "kind.display", "DOORBELL": "kind.doorbell", "CAMERA": "kind.camera"}[dev["type"]],
+                                     language)
             result.append({"id": key(dev["device_id"]), "name": label, "type": dev["type"]})
     return {"available": result, "configured": len(configured)}
 
@@ -781,7 +792,7 @@ def casting(action, req):
         key = hmac.new(read(MEDIA)["hlsCDNSecret"].encode(), path.encode(), "sha256").hexdigest()
         # The device fetches the stream where this browser found the page.
         cast.play(str(address), "%s/cast/%s/%s/index.m3u8" % (origin, path, key),
-                  "Samengesteld beeld" if trial else display(camera(read(ONVIF), req.get("id"))))
+                  default_name("kind.mix", req.get("language")) if trial else display(camera(read(ONVIF), req.get("id"))))
     except cast.Refused:
         try:
             ipaddress.ip_address(urlsplit(origin).hostname or "")
@@ -1216,7 +1227,7 @@ def dispatch(req):
     if action == "list":
         return status()
     if action == "discover":
-        return available()
+        return available(req.get("language"))
     if action == "test":
         return test_stream(req)
     if action == "view":

@@ -295,7 +295,7 @@ function castRow(cam) {
   };
   const chosen = () => choice.selectedOptions[0].textContent;
   const start = button(t("cast.start"), act(t("cast.starting"), () => t("cast.showing", {device: chosen()}),
-    () => api("cast", {...(cam.trial ? {ids: cam.trial} : {id: cam.id}), address: choice.value})));
+    () => api("cast", {...(cam.trial ? {ids: cam.trial} : {id: cam.id}), address: choice.value, language: lang})));
   const stop = button(t("cast.stop"), act(t("cast.stopping"), () => t("cast.stopped", {device: chosen()}), () => api("caststop", {address: choice.value})));
   const search = button(t("cast.search"), act(t("cast.searching"), () => choice.options.length ? "" : t("cast.none"), async () => {
     const {devices: found} = await api("castlist");
@@ -490,7 +490,7 @@ async function find() {
   const epoch = modal(t("add.title"));
   message("modalMessage", t("add.fetching"));
   try {
-    const {available, configured} = await api("discover");
+    const {available, configured} = await api("discover", {language: lang});
     if (epoch !== modalEpoch) return;
     if (!available.length) {
       message("modalMessage", t("add.none", {count: configured}));
@@ -672,7 +672,7 @@ function stepCameras(s, form) {
     }
   });
   async function list() {
-    const {available} = await api("discover");
+    const {available} = await api("discover", {language: lang});
     if (!available.length) throw new Error(s.cameras ? t("cameras.allAdded") : t("cameras.noneShared"));
     // Google gives unnamed devices the same label, and two cameras cannot share a name.
     const taken = new Set(devices.map(d => d.name.toLowerCase()));

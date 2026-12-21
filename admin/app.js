@@ -218,9 +218,13 @@ function render(state) {
   message("summary", t("overview.devices", {count: cameras.length}));
   message("endpoints", t("overview.onvifActive", {count: cameras.filter(c => c.online).length})
     + (version && version !== "dev" ? " · " + t("overview.version", {version}) : ""));
+  showBridge(bridge);
+  el("overviewStatus").hidden = el("bridge").hidden = false;
+}
+// The badge in the header, seen on every screen. A language switch refreshes it from lastState.
+function showBridge(bridge) {
   message("bridge", bridge ? t("overview.bridgeActive") : t("overview.bridgeStopped"));
   el("bridge").classList.toggle("active", bridge);
-  el("overviewStatus").hidden = el("bridge").hidden = false;
 }
 // The stills follow the cameras while the overview is in sight. A camera makes a new one at most every ten seconds.
 setInterval(() => {
@@ -931,6 +935,7 @@ function switchLanguage(code) {
   try { localStorage.setItem("nestunifi-language", lang); } catch {}
   translatePage();
   if (el("modal").open && !el("cancel").disabled) el("modal").close();
+  if (lastState) showBridge(lastState.bridge);
   if (!el("overview").hidden && lastState) render(lastState);
   if (!el("setup").hidden && setupState) {
     el("notify").replaceChildren();  // Built once otherwise, see renderNotify.

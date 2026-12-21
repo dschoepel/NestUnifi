@@ -8,5 +8,7 @@
 !admin/app.js
 !admin/assets/
 !admin/assets/**
+!admin/locales/
+!admin/locales/*.json
 !suite/
 !suite/**

@@ -6,11 +6,15 @@ import os
 import re
 import socket
 import socketserver
+import sys
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlsplit
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves the script directory out
+from errors import failure
 
 ASSETS = Path(__file__).resolve().parent
 CONTROL = "/run/control/control.sock"
@@ -26,6 +30,9 @@ STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/oauth2callback": ("
 for asset in (ASSETS / "assets").glob("*.svg"):
     STATIC["/assets/" + asset.name] = ("assets/" + asset.name, "image/svg+xml")
 STATIC["/assets/hls.light.min.js"] = ("assets/hls.light.min.js", "text/javascript")
+# The page's words in each language.
+for locale in (ASSETS / "locales").glob("*.json"):
+    STATIC["/locales/" + locale.name] = ("locales/" + locale.name, "application/json; charset=utf-8")
 LIVE = re.compile(r"/live/(cam-[a-z0-9-]+|mix)/([A-Za-z0-9_-]+\.(?:m3u8|ts))")
 # A cast device plays a stream only when any website may read it. So it gets an address of its own that holds a
 # key no website can guess, and the address the page itself plays stays closed to other websites.
@@ -95,8 +102,11 @@ class Handler(BaseHTTPRequestHandler):
         return not ipaddress.ip_address(self.client_address[0]).is_global
 
     def refuse(self):
-        self.reply(403, "Open NestUnifi vanaf je thuisnetwerk via het IP-adres van dit systeem. Gebruik je een eigen "
-                        "hostnaam, zet die dan in NESTUNIFI_HOSTNAMES.".encode(), "text/plain; charset=utf-8")
+        # A page without the dictionaries, so it says it in both languages.
+        self.reply(403, ("Open NestUnifi from your home network at this system's IP address. If you use a host name of "
+                         "your own, add it to NESTUNIFI_HOSTNAMES.\n\n"
+                         "Open NestUnifi vanaf je thuisnetwerk via het IP-adres van dit systeem. Gebruik je een eigen "
+                         "hostnaam, zet die dan in NESTUNIFI_HOSTNAMES.\n").encode(), "text/plain; charset=utf-8")
 
     def video(self, camera, part, shared=False):
         request = urllib.request.Request(MEDIA + camera + "/" + part, headers={"Authorization": "Bearer " + MEDIA_KEY})
@@ -148,7 +158,7 @@ class Handler(BaseHTTPRequestHandler):
         if (self.headers.get("Origin") not in ("http://"+host, "https://"+host) or
                 self.headers.get("X-NestUnifi") != "1" or
                 self.headers.get_content_type() != "application/json"):
-            return self.reply(403, {"error": "Ongeldige herkomst."})
+            return self.reply(403, failure("Ongeldige herkomst."))
         try:
             size = int(self.headers.get("Content-Length", "0"))
             if not 0 < size <= (200 * 1024 if self.path == "/api/restore" else 4096):
@@ -170,9 +180,9 @@ class Handler(BaseHTTPRequestHandler):
                 with conn.makefile("rb") as incoming:
                     response = json.loads(incoming.readline(256*1024))
         except (ValueError, OSError):
-            return self.reply(503, {"error": "De beheerservice is niet bereikbaar. Vernieuw het overzicht."})
+            return self.reply(503, failure("De beheerservice is niet bereikbaar. Vernieuw het overzicht."))
         if not response["ok"]:
-            return self.reply(409, {"error": response["error"]})
+            return self.reply(409, failure(response["error"]))
         self.reply(200, response["result"])
 
 

@@ -27,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves the
 import cast
 import google_api
 import mixer
+import webhooks
 from mixer import describe
 
 PRIVATE = Path("private")
@@ -377,14 +378,25 @@ def inventory():
             and d["type"] in ("CAMERA", "DOORBELL", "DISPLAY")]
 
 
-def available():
+def default_name(key, language):
+    """A name from the page's dictionary, for something Google or the owner left unnamed. Dutch, as upstream had it,
+    when the page sends no language."""
+    try:
+        return webhooks.words(language if language in webhooks.LANGUAGES else "nl")[key]
+    except (OSError, ValueError, KeyError):
+        return {"kind.doorbell": "Deurbel", "kind.camera": "Camera", "kind.display": "Nest Hub",
+                "kind.mix": "Samengesteld beeld"}[key]
+
+
+def available(language=None):
     configured = {c["device_id"] for c in read(BRIDGE)["cameras"]}
     result = []
     for dev in inventory():
         if dev["device_id"] not in configured:
             label = dev["name"]
             if not label or label == dev["device_id"].rsplit("/", 1)[-1]:
-                label = {"DISPLAY": "Nest Hub", "DOORBELL": "Deurbel", "CAMERA": "Camera"}[dev["type"]]
+                label = default_name({"DISPLAY": "kind.display", "DOORBELL": "kind.doorbell", "CAMERA": "kind.camera"}[dev["type"]],
+                                     language)
             result.append({"id": key(dev["device_id"]), "name": label, "type": dev["type"]})
     return {"available": result, "configured": len(configured)}
 
@@ -780,7 +792,7 @@ def casting(action, req):
         key = hmac.new(read(MEDIA)["hlsCDNSecret"].encode(), path.encode(), "sha256").hexdigest()
         # The device fetches the stream where this browser found the page.
         cast.play(str(address), "%s/cast/%s/%s/index.m3u8" % (origin, path, key),
-                  "Samengesteld beeld" if trial else display(camera(read(ONVIF), req.get("id"))))
+                  default_name("kind.mix", req.get("language")) if trial else display(camera(read(ONVIF), req.get("id"))))
     except cast.Refused:
         try:
             ipaddress.ip_address(urlsplit(origin).hostname or "")
@@ -955,7 +967,11 @@ def notice_settings(data):
             usable = False
         if not usable or len(url) > 500 or re.search(r"[\s\x00-\x1f]", url):
             raise Problem("Vul een webadres in dat begint met http:// of https://.")
-    return {"url": url, "events": sorted(set(events)), "health": bool(data.get("health"))}
+    settings = {"url": url, "events": sorted(set(events)), "health": bool(data.get("health"))}
+    # The language of the messages. Kept only once chosen; without it they are in webhooks.DEFAULT.
+    if data.get("language") in webhooks.LANGUAGES:
+        settings["language"] = data["language"]
+    return settings
 
 
 def notices():
@@ -967,8 +983,11 @@ def notices():
         return {"url": "", "events": [], "health": False}
 
 
-def send_notice(url, event, title, text, camera_name=None):
-    """One JSON message to the webhook. `text` and `content` repeat the message for services that read only those."""
+def send_notice(url, event, title, text, camera_name=None, language=None):
+    """One JSON message to the webhook. `text` and `content` repeat the message for services that read only those.
+    With a language, the message is sent in that language."""
+    if language:
+        text = webhooks.translate(text, language)
     body = {"title": title, "message": text, "event": event, "text": text, "content": text,
             "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
     if camera_name:
@@ -985,7 +1004,8 @@ def notify(action, req):
         if not settings["url"]:
             raise Problem("Vul eerst een webadres in en sla het op.")
         try:
-            send_notice(settings["url"], "test", "NestUnifi", "Dit is een testmelding van NestUnifi.")
+            send_notice(settings["url"], "test", "NestUnifi", "Dit is een testmelding van NestUnifi.",
+                        language=settings.get("language", webhooks.DEFAULT))
         except (OSError, ValueError, http.client.HTTPException) as exc:
             code = getattr(exc, "code", None)
             raise Problem("De testmelding is niet aangekomen" + (" (HTTP %d)" % code if isinstance(code, int) else "") +
@@ -1065,7 +1085,8 @@ def watch():
             def send(event, title, text, camera_name=None):
                 try:
                     if settings["url"]:
-                        send_notice(settings["url"], event, title, text, camera_name)
+                        send_notice(settings["url"], event, title, text, camera_name,
+                                    language=settings.get("language", webhooks.DEFAULT))
                 except (OSError, ValueError, http.client.HTTPException):
                     print("NestUnifi: de webhook nam een melding niet aan", file=sys.stderr)
             watch_events(state, settings, send)
@@ -1206,7 +1227,7 @@ def dispatch(req):
     if action == "list":
         return status()
     if action == "discover":
-        return available()
+        return available(req.get("language"))
     if action == "test":
         return test_stream(req)
     if action == "view":

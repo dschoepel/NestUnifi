@@ -6,6 +6,57 @@ const make = (tag, text, cls) => {
   if (cls) node.className = cls;
   return node;
 };
+// The page's words in English and Dutch. English is the default and stands in for a word Dutch lacks.
+const languages = {en: "English", nl: "Nederlands"};
+const words = {en: {}, nl: {}};
+let lang = "en";
+function chosenLanguage() {
+  let stored = null;
+  try { stored = localStorage.getItem("nestunifi-language"); } catch {}
+  if (stored in languages) return stored;
+  return /^nl\b/i.test(navigator.language || "") ? "nl" : "en";
+}
+// The text for a key, with {name} placeholders filled from params. A params.count picks the key's ".one" or
+// ".other" form when the key has those instead of a text of its own.
+function t(key, params = {}) {
+  let text;
+  for (const code of [lang, "en"]) {
+    const table = words[code];
+    if ("count" in params && !(key in table)) {
+      const form = new Intl.PluralRules(code === "en" ? "en-US" : "nl-NL").select(params.count);
+      text = table[key + "." + form] ?? table[key + ".other"];
+    } else text = table[key];
+    if (text !== undefined) break;
+  }
+  if (text === undefined) {
+    console.warn("NestUnifi: no text for " + key);
+    return key;
+  }
+  return text.replace(/\{(\w+)\}/g, (whole, name) => name in params ? String(params[name]) : whole);
+}
+const known = key => key in words.en || key in words[lang];
+// Elements in index.html name their words with data-i18n, data-i18n-title and data-i18n-aria-label.
+// Without a word the element keeps the English text it has in the HTML.
+function translatePage() {
+  document.documentElement.lang = lang;
+  for (const node of document.querySelectorAll("[data-i18n]")) if (known(node.dataset.i18n)) node.textContent = t(node.dataset.i18n);
+  for (const node of document.querySelectorAll("[data-i18n-title]")) if (known(node.dataset.i18nTitle)) node.title = t(node.dataset.i18nTitle);
+  for (const node of document.querySelectorAll("[data-i18n-aria-label]")) if (known(node.dataset.i18nAriaLabel)) node.setAttribute("aria-label", t(node.dataset.i18nAriaLabel));
+}
+async function loadWords() {
+  lang = chosenLanguage();
+  await Promise.all(Object.keys(languages).map(async code => {
+    try {
+      const r = await fetch("/locales/" + code + ".json");
+      if (r.ok) words[code] = await r.json();
+    } catch {}
+  }));
+  translatePage();
+}
+// A text with nodes such as links in it: its {name} placeholders are filled with the given nodes.
+function rich(key, nodes) {
+  return t(key).split(/\{(\w+)\}/).map((piece, i) => i % 2 ? nodes[piece] ?? "{" + piece + "}" : piece);
+}
 function message(id, value = "", error = false) {
   const node = el(id);
   node.textContent = value;
@@ -14,8 +65,16 @@ function message(id, value = "", error = false) {
 async function api(action, data = {}) {
   const r = await fetch("/api/" + action, {method: "POST", headers: {"Content-Type": "application/json", "X-NestUnifi": "1"}, body: JSON.stringify(data)});
   const json = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(json.error || "NestUnifi is niet bereikbaar.");
+  if (!r.ok) throw new Error(serverError(json));
   return json;
+}
+// The server's message in the chosen language when it gave a known code (see errors.py), else as it came.
+function serverError({error, code, params = {}}) {
+  if (!error) return t("error.unreachable");
+  if (!code || !known("error." + code)) return error;
+  const filled = {...params};
+  if (filled.step) filled.step = t("googleStep." + filled.step);
+  return t("error." + code, filled);
 }
 function button(title, fn) {
   const b = make("button", title, "text-btn");
@@ -23,11 +82,12 @@ function button(title, fn) {
   b.addEventListener("click", fn);
   return b;
 }
+// Each kind of device: the key of its name, the key of its filter label, and its icon.
 const kinds = {
-  CAMERA: ["Camera", "Camera’s", "video-camera"],
-  DOORBELL: ["Deurbel", "Deurbellen", "bell"],
-  DISPLAY: ["Nest Hub", "Nest Hubs", "monitor"],
-  MIX: ["Samengesteld beeld", "Samengesteld", "squares-four"]
+  CAMERA: ["kind.camera", "kind.cameras", "video-camera"],
+  DOORBELL: ["kind.doorbell", "kind.doorbells", "bell"],
+  DISPLAY: ["kind.display", "kind.displays", "monitor"],
+  MIX: ["kind.mix", "kind.mixes", "squares-four"]
 };
 function icon(name) {
   const img = make("img");
@@ -39,12 +99,13 @@ let devices = [], filter = "", stills = 0;
 // The time of a camera's latest motion, short when it was today.
 function when(stamp) {
   const at = new Date(stamp);
+  const locale = lang === "nl" ? "nl-NL" : "en-US";
   return at.toDateString() === new Date().toDateString()
-    ? at.toLocaleTimeString("nl-NL", {hour: "2-digit", minute: "2-digit"})
-    : at.toLocaleString("nl-NL", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});
+    ? at.toLocaleTimeString(locale, {hour: "2-digit", minute: "2-digit"})
+    : at.toLocaleString(locale, {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});
 }
 function motionText(motion) {
-  return !motion ? "" : motion.active ? "beweging nu" : motion.last ? "beweging " + when(motion.last) : "";
+  return !motion ? "" : motion.active ? t("card.motionNow") : motion.last ? t("card.motionAt", {time: when(motion.last)}) : "";
 }
 function renderDevices() {
   const list = el("devices"), withStills = devices.some(c => c.still && c.live);
@@ -57,26 +118,26 @@ function renderDevices() {
     const badge = make("span", undefined, "kind-icon");
     badge.append(icon(symbol));
     const title = make("div");
-    title.append(make("h3", cam.name), make("p", [cam.parts ? cam.parts.join(" + ") : cam.model || type, cam.ip, motionText(cam.motion)].filter(Boolean).join(" · ")));
+    title.append(make("h3", cam.name), make("p", [cam.parts ? cam.parts.join(" + ") : cam.model || t(type), cam.ip, motionText(cam.motion)].filter(Boolean).join(" · ")));
     head.append(badge, title);
     const open = button("", () => watch(cam));
     open.className = "stream-link";
-    open.setAttribute("aria-label", "Livebeeld van " + cam.name);
+    open.setAttribute("aria-label", t("card.watchLabel", {name: cam.name}));
     const footer = make("div", undefined, "device-footer");
-    const liveStatus = cam.paused ? "Gepauzeerd" : cam.live === null ? "Beeldstatus onbekend" : cam.live ? "Livebeeld beschikbaar" : "Geen bronbeeld";
+    const liveStatus = cam.paused ? t("card.paused") : cam.live === null ? t("card.liveUnknown") : cam.live ? t("card.live") : t("card.noSource");
     const status = make("span", liveStatus, "status" + (cam.live ? " online" : ""));
-    status.title = cam.online ? "ONVIF actief" : "ONVIF offline";
+    status.title = cam.online ? t("card.onvifActive") : t("card.onvifOffline");
     const play = make("span", undefined, "play-hint");
-    play.append(icon("play"), document.createTextNode("Kijken"));
+    play.append(icon("play"), document.createTextNode(t("card.watch")));
     const setup = button("", () => settings(cam));
-    setup.title = "Instellingen voor " + cam.name;
+    setup.title = t("card.settingsFor", {name: cam.name});
     setup.setAttribute("aria-label", setup.title);
     setup.className = "icon-button setup";
     setup.append(icon("gear-six"));
     footer.append(status, play);
     if (cam.live && !cam.paused) {
       const share = button("", () => castTo(cam));
-      share.title = cam.name + " casten naar een scherm";
+      share.title = t("card.castTo", {name: cam.name});
       share.setAttribute("aria-label", share.title);
       share.className = "icon-button setup";
       share.append(icon("screencast"));
@@ -106,29 +167,34 @@ function renderDevices() {
   }
   for (const btn of el("filters").children) btn.setAttribute("aria-pressed", String(btn.value === filter));
 }
-// What Google's answer about the stored link means, and which setup step repairs it.
+// What Google's answer about the stored link means, and which setup step repairs it: the keys of the message and
+// of the repair button, and the step.
 const linkProblems = {
-  revoked: ["Google heeft de toegang van NestUnifi ingetrokken of laten verlopen. Je camera’s krijgen dan geen beeld. Koppel ze opnieuw in stap 4 van de installatie. Staat je app in Google Cloud op External en nog op Testing? Kies dan eerst Publish app, anders verloopt de koppeling elke 7 dagen.", "Opnieuw koppelen", 3],
-  client: ["Google weigert de inlog-app van NestUnifi. Misschien is de OAuth-client verwijderd of het clientgeheim vernieuwd. Vul de gegevens opnieuw in bij stap 1 en koppel daarna opnieuw in stap 4.", "Inlog-app bijwerken", 0],
-  unreachable: ["NestUnifi kon de Google-koppeling niet controleren. Controleer de internetverbinding van dit systeem.", "", null]
+  revoked: ["health.revoked", "health.relink", 3],
+  client: ["health.client", "health.updateClient", 0],
+  unreachable: ["health.unreachable", null, null]
 };
 // What the bridge reports about Google's event subscription. Connecting Google Cloud again repairs each of them.
 const eventProblems = {
-  denied: ["Google weigert NestUnifi de toegang tot het meldingskanaal. Beweging en aanbellen komen daardoor niet aan in Protect. Verbind Google Cloud opnieuw in stap 2 van de installatie.", "Opnieuw verbinden", 1],
-  missing: ["Het meldingskanaal bestaat niet meer in je Google Cloud-project. Beweging en aanbellen komen daardoor niet aan in Protect. Verbind Google Cloud opnieuw in stap 2 van de installatie; NestUnifi maakt het kanaal dan opnieuw aan.", "Opnieuw verbinden", 1],
-  key: ["Google accepteert de sleutel van NestUnifi voor het meldingskanaal niet meer. Beweging en aanbellen komen daardoor niet aan in Protect. Verbind Google Cloud opnieuw in stap 2 van de installatie; NestUnifi haalt dan een nieuwe sleutel op.", "Opnieuw verbinden", 1]
+  denied: ["health.eventsDenied", "health.reconnect", 1],
+  missing: ["health.eventsMissing", "health.reconnect", 1],
+  key: ["health.eventsKey", "health.reconnect", 1]
 };
 // The one thing that most needs attention: a broken link first, then one that is about to end, then missing events.
+// Gives the message, the repair button's text and the step that repairs it.
 function attention({google, link_expires, events}) {
-  if (linkProblems[google]) return linkProblems[google];
-  if (link_expires * 1000 > Date.now()) return ["De koppeling met Google verloopt op " + when(link_expires * 1000) + ", omdat de inlog-app in Google Cloud nog op Testing staat. Kies daar bij Audience voor Publish app en koppel daarna opnieuw in stap 4.", "Naar stap 1", 0];
-  return eventProblems[events];
+  const problem = linkProblems[google] || (link_expires * 1000 > Date.now()
+    ? ["health.expires", "health.toStep1", 0] : eventProblems[events]);
+  if (!problem) return undefined;
+  const [text, fix, step] = problem;
+  return [t(text, {date: when(link_expires * 1000)}), fix ? t(fix) : "", step];
 }
-let repairStep = null;
+let repairStep = null, lastState = null;
 function render(state) {
+  lastState = state;
   const {cameras, bridge, version, update} = state;
   el("update").hidden = !update;
-  el("update").textContent = update ? "Versie " + update + " is beschikbaar. Draai sh install.sh opnieuw op dit systeem om bij te werken. Je instellingen blijven staan." : "";
+  el("update").textContent = update ? t("update.available", {version: update}) : "";
   const problem = attention(state);
   el("health").hidden = !problem;
   if (problem) {
@@ -143,15 +209,16 @@ function render(state) {
   for (const value of ["", ...Object.keys(kinds)]) {
     const count = devices.filter(c => !value || c.kind === value).length;
     if (!count && value) continue;
-    const btn = button(value ? kinds[value][1] : "Alle", () => { filter = value; renderDevices(); });
+    const btn = button(value ? t(kinds[value][1]) : t("filter.all"), () => { filter = value; renderDevices(); });
     btn.value = value;
     btn.append(make("span", String(count)));
     filters.append(btn);
   }
   renderDevices();
-  message("summary", cameras.length + " apparaten");
-  message("endpoints", cameras.filter(c => c.online).length + " ONVIF actief" + (version && version !== "dev" ? " · versie " + version : ""));
-  message("bridge", bridge ? "Bridge actief" : "Bridge gestopt");
+  message("summary", t("overview.devices", {count: cameras.length}));
+  message("endpoints", t("overview.onvifActive", {count: cameras.filter(c => c.online).length})
+    + (version && version !== "dev" ? " · " + t("overview.version", {version}) : ""));
+  message("bridge", bridge ? t("overview.bridgeActive") : t("overview.bridgeStopped"));
   el("bridge").classList.toggle("active", bridge);
   el("overviewStatus").hidden = el("bridge").hidden = false;
 }
@@ -196,7 +263,7 @@ function modal(title) {
   return modalEpoch;
 }
 function inputName(value) {
-  const label = make("label", "ONVIF-naam");
+  const label = make("label", t("field.onvifName"));
   label.htmlFor = "cameraName";
   const input = make("input");
   input.id = "cameraName";
@@ -204,7 +271,7 @@ function inputName(value) {
   input.required = true;
   input.value = value;
   // The same rule as the server's, told at the field itself.
-  input.oninput = () => input.setCustomValidity(/^(?=.*[\p{L}\p{N}])[\p{L}\p{N} '()._-]+$/u.test(input.value.trim()) ? "" : "Gebruik letters, cijfers, spaties of de tekens - ' ( ) . _");
+  input.oninput = () => input.setCustomValidity(/^(?=.*[\p{L}\p{N}])[\p{L}\p{N} '()._-]+$/u.test(input.value.trim()) ? "" : t("field.nameRule"));
   el("fields").append(label, input);
   return input;
 }
@@ -217,7 +284,7 @@ function onSubmit(title, fn) {
 function castRow(cam) {
   const row = make("div", undefined, "cast"), note = make("p", undefined, "message"), choice = make("select");
   note.setAttribute("role", "status");
-  choice.setAttribute("aria-label", "Cast-apparaat");
+  choice.setAttribute("aria-label", t("cast.device"));
   const say = (text, error = false) => { note.textContent = text; note.classList.toggle("error", error); };
   const act = (text, done, fn) => async () => {
     const buttons = row.querySelectorAll("button");
@@ -227,10 +294,10 @@ function castRow(cam) {
     buttons.forEach(b => b.disabled = false);
   };
   const chosen = () => choice.selectedOptions[0].textContent;
-  const start = button("Casten", act("Casten…", () => "Te zien op " + chosen() + ". Het beeld loopt daar enkele seconden achter.",
-    () => api("cast", {...(cam.trial ? {ids: cam.trial} : {id: cam.id}), address: choice.value})));
-  const stop = button("Stoppen", act("Stoppen…", () => "Gestopt op " + chosen() + ".", () => api("caststop", {address: choice.value})));
-  const search = button("Casten naar…", act("Cast-apparaten zoeken…", () => choice.options.length ? "" : "Geen cast-apparaat met een scherm gevonden.", async () => {
+  const start = button(t("cast.start"), act(t("cast.starting"), () => t("cast.showing", {device: chosen()}),
+    () => api("cast", {...(cam.trial ? {ids: cam.trial} : {id: cam.id}), address: choice.value, language: lang})));
+  const stop = button(t("cast.stop"), act(t("cast.stopping"), () => t("cast.stopped", {device: chosen()}), () => api("caststop", {address: choice.value})));
+  const search = button(t("cast.search"), act(t("cast.searching"), () => choice.options.length ? "" : t("cast.none"), async () => {
     const {devices: found} = await api("castlist");
     choice.replaceChildren(...found.map(device => {
       const option = make("option", device.name);
@@ -244,7 +311,7 @@ function castRow(cam) {
   return row;
 }
 function castTo(cam) {
-  modal(cam.name + " casten");
+  modal(t("cast.title", {name: cam.name}));
   const row = castRow(cam);
   el("fields").append(row);
   row.querySelector("button").click();  // Look for the devices right away.
@@ -258,8 +325,8 @@ async function watch(cam, reconnect = true) {
   media.controls = media.autoplay = media.playsInline = true;
   const sound = cam.trial || cam.parts;  // A mix carries the sound of its cameras.
   media.muted = !sound;
-  media.setAttribute("aria-label", "Livebeeld van " + cam.name);
-  const retry = button("Opnieuw proberen", () => watch(cam));
+  media.setAttribute("aria-label", t("card.watchLabel", {name: cam.name}));
+  const retry = button(t("watch.retry"), () => watch(cam));
   retry.className = "quiet retry";
   retry.hidden = true;
   el("fields").append(media, retry);
@@ -268,38 +335,38 @@ async function watch(cam, reconnect = true) {
     stopPlayback();
     media.hidden = true;
     retry.hidden = false;
-    message("modalMessage", text || (sound ? "Het samengestelde beeld is gestopt." : "De bridge ontvangt geen video van " + cam.name + ". Controleer het livebeeld van dit apparaat in Google Home."), true);
+    message("modalMessage", text || (sound ? t("watch.mixStopped") : t("watch.noVideo", {name: cam.name})), true);
   }
   function interrupted() {
     if (epoch !== modalEpoch || video !== media) return;
     if (!reconnect) {
-      failed("De videostream is onderbroken. Probeer opnieuw verbinding te maken.");
+      failed(t("watch.interrupted"));
       return;
     }
     stopPlayback();
-    message("modalMessage", "De videostream is onderbroken. Opnieuw verbinden…");
+    message("modalMessage", t("watch.reconnecting"));
     startupTimer = setTimeout(() => {
       if (epoch === modalEpoch && el("modal").open) watch(cam, false);
     }, 1200);
   }
   media.onplaying = () => {
     clearTimeout(startupTimer);
-    message("modalMessage", "Livebeeld · " + media.videoWidth + " × " + media.videoHeight);
+    message("modalMessage", t("watch.playing", {width: media.videoWidth, height: media.videoHeight}));
   };
   media.onwaiting = () => {
-    message("modalMessage", "Wachten op videobeeld…");
+    message("modalMessage", t("watch.waiting"));
     clearTimeout(startupTimer);
     startupTimer = setTimeout(interrupted, 45000);
   };
   media.onerror = interrupted;
-  message("modalMessage", sound ? "Camera’s samenvoegen. Dit duurt enkele seconden…" : "Verbinding maken met " + cam.name + "…");
+  message("modalMessage", sound ? t("watch.mixing") : t("watch.connecting", {name: cam.name}));
   startupTimer = setTimeout(interrupted, 60000);
   try {
     const {url, silent = []} = await (cam.trial ? api("mix", {ids: cam.trial}) : api("view", {id: cam.id}));
     if (epoch !== modalEpoch || video !== media) return;
     clearTimeout(startupTimer);
     startupTimer = setTimeout(interrupted, 45000);
-    if (silent.length) el("fields").append(make("p", "Geen geluid van " + silent.join(", ") + "."));
+    if (silent.length) el("fields").append(make("p", t("watch.silent", {names: silent.join(", ")})));
     if (cam.trial) el("fields").append(castRow(cam));  // A mix being tried out has no card to cast from.
     if (window.Hls && Hls.isSupported()) {
       player = new Hls({enableWorker: false, lowLatencyMode: false});
@@ -314,28 +381,29 @@ async function watch(cam, reconnect = true) {
     } else if (media.canPlayType("application/vnd.apple.mpegurl")) {
       media.src = url;
     } else {
-      failed("Deze browser ondersteunt de videospeler niet. Open de camera in Safari, Chrome, Edge of Firefox.");
+      failed(t("watch.unsupported"));
     }
   } catch (e) { failed(e.message); }
 }
 function settings(cam) {
   modal(cam.name);
-  if (cam.parts) el("fields").append(make("p", "Samengesteld uit " + cam.parts.join(", ") + ". NestUnifi voegt de beelden samen zolang iemand kijkt of een recorder opneemt. Dit beeld meldt zelf geen beweging."));
-  if (cam.paused) el("fields").append(make("p", cam.parts ? "Dit samengestelde beeld is gepauzeerd en niet zichtbaar in je netwerk." : "Deze camera is gepauzeerd. NestUnifi vraagt Google geen beeld van haar en ze is niet zichtbaar in je netwerk."));
-  if (cam.since) el("fields").append(make("p", "Beeld sinds " + when(cam.since * 1000) + (cam.drops ? " · " + cam.drops + (cam.drops === 1 ? " onderbreking" : " onderbrekingen") + " sinds NestUnifi startte." : " zonder onderbreking.")));
-  if (cam.motion) el("fields").append(make("p", cam.motion.viewers && cam.motion.listeners ? "Een recorder haalt het beeld op en luistert naar bewegingsmeldingen."
-    : cam.motion.viewers ? "Een recorder haalt het beeld op, maar luistert niet naar bewegingsmeldingen."
-    : cam.motion.listeners ? "Een recorder luistert naar bewegingsmeldingen, maar haalt het beeld nu niet op."
-    : "Geen recorder haalt het beeld op of luistert naar bewegingsmeldingen. UniFi Protect doet beide zodra je de camera adopteert."));
+  if (cam.parts) el("fields").append(make("p", t("settings.mixParts", {names: cam.parts.join(", ")})));
+  if (cam.paused) el("fields").append(make("p", cam.parts ? t("settings.mixPaused") : t("settings.paused")));
+  if (cam.since) el("fields").append(make("p", cam.drops ? t("settings.sinceDrops", {time: when(cam.since * 1000), count: cam.drops})
+    : t("settings.sinceClean", {time: when(cam.since * 1000)})));
+  if (cam.motion) el("fields").append(make("p", cam.motion.viewers && cam.motion.listeners ? t("settings.recorderBoth")
+    : cam.motion.viewers ? t("settings.recorderVideo")
+    : cam.motion.listeners ? t("settings.recorderMotion")
+    : t("settings.recorderNone")));
   // Without Pub/Sub events the camera reports no motion at all.
-  if (cam.motion) el("fields").append(make("p", cam.motion.active ? "Beweging gemeld op dit moment."
-    : cam.motion.last ? "Laatste beweging: " + when(cam.motion.last) + "."
-    : "Sinds deze virtuele camera startte, kwam er nog geen beweging binnen. Ziet Google Home wel beweging? Controleer dan in stap 3 van de installatie of het Pub/Sub-topic in je Device Access-project staat."));
-  for (const [title, symbol, action] of [["Naam wijzigen", "pencil-simple", rename], ["Wachtwoord wijzigen", "key", rotate],
-      ...(cam.paused ? [["Hervatten", "play", pause]] : [["Stream testen", "waveform", test],
-        ...(cam.motion ? [["Testbeweging sturen", "broadcast", motionTest]] : []), ["Pauzeren", "pause", pause]]),
-      ["Verwijderen", "x", removeCamera]]) {
-    const btn = button(title, () => action(cam));
+  if (cam.motion) el("fields").append(make("p", cam.motion.active ? t("settings.motionNow")
+    : cam.motion.last ? t("settings.motionLast", {time: when(cam.motion.last)})
+    : t("settings.motionNone")));
+  for (const [title, symbol, action] of [["action.rename", "pencil-simple", rename], ["action.password", "key", rotate],
+      ...(cam.paused ? [["action.resume", "play", pause]] : [["action.test", "waveform", test],
+        ...(cam.motion ? [["action.motionTest", "broadcast", motionTest]] : []), ["action.pause", "pause", pause]]),
+      ["action.remove", "x", removeCamera]]) {
+    const btn = button(t(title), () => action(cam));
     btn.className = "action-option";
     btn.prepend(icon(symbol));
     el("fields").append(btn);
@@ -343,8 +411,8 @@ function settings(cam) {
 }
 function passwordFields(target = el("fields")) {
   const fields = [];
-  for (const [id, title] of [["camPassword", "Nieuw camerawachtwoord"], ["confirmPassword", "Herhaal het wachtwoord"]]) {
-    const label = make("label", title), field = make("input");
+  for (const [id, title] of [["camPassword", "password.new"], ["confirmPassword", "password.repeat"]]) {
+    const label = make("label", t(title)), field = make("input");
     field.type = "password";
     field.autocomplete = "new-password";
     field.id = label.htmlFor = id;
@@ -356,111 +424,103 @@ function passwordFields(target = el("fields")) {
   }
   const allowed = /^[A-Za-z0-9!$()*+.;<=>\[\]^_{}@#&-]{8,64}$/;
   const validate = () => {
-    fields[0].setCustomValidity(!fields[0].value || allowed.test(fields[0].value) ? "" : "Kies 8 tot 64 tekens uit de lijst onder het veld.");
-    fields[1].setCustomValidity(fields[0].value === fields[1].value ? "" : "De wachtwoorden verschillen.");
+    fields[0].setCustomValidity(!fields[0].value || allowed.test(fields[0].value) ? "" : t("password.invalid"));
+    fields[1].setCustomValidity(fields[0].value === fields[1].value ? "" : t("password.mismatch"));
   };
   fields.forEach(f => f.addEventListener("input", validate));
-  target.append(make("p", "Gebruik 8 tot 64 tekens. Letters, cijfers en deze leestekens zijn toegestaan: ! $ ( ) * + . ; < = > [ ] ^ _ - { } @ # &"));
+  target.append(make("p", t("password.rule")));
   return fields[0];
 }
 function rotate(cam) {
-  modal("Wachtwoord wijzigen");
-  el("fields").append(make("strong", cam.name), make("p", "Gebruikersnaam: " + cam.username),
-    make("p", "Na opslaan herstart deze virtuele camera kort. Vul het nieuwe wachtwoord ook in bij deze camera in UniFi Protect om de verbinding te herstellen."));
+  modal(t("action.password"));
+  el("fields").append(make("strong", cam.name), make("p", t("password.username", {username: cam.username})),
+    make("p", t("password.restartNote")));
   const field = passwordFields();
   field.focus();
-  onSubmit("Wachtwoord opslaan", () => api("password", {id: cam.id, password: field.value}));
+  onSubmit(t("password.save"), () => api("password", {id: cam.id, password: field.value}));
 }
 function rename(cam) {
-  modal("Naam wijzigen");
-  el("fields").append(make("p", "Deze naam verschijnt bij ONVIF-detectie. Een opgeslagen naam in Protect wijzig je in Protect zelf."));
+  modal(t("action.rename"));
+  el("fields").append(make("p", t("rename.note")));
   const field = inputName(cam.name);
   field.select();
-  onSubmit("Opslaan", () => api("rename", {id: cam.id, name: field.value, previous: cam.name}));
+  onSubmit(t("common.save"), () => api("rename", {id: cam.id, name: field.value, previous: cam.name}));
 }
 function pause(cam) {
-  modal(cam.paused ? "Camera hervatten" : "Camera pauzeren");
+  modal(cam.paused ? t("pause.resumeTitle") : t("pause.pauseTitle"));
   el("fields").append(make("strong", cam.name));
-  if (cam.parts) el("fields").append(make("p", cam.paused
-    ? "NestUnifi zet dit samengestelde beeld terug in je netwerk, met hetzelfde adres en wachtwoord. Protect vindt het vanzelf terug."
-    : "NestUnifi haalt dit samengestelde beeld uit je netwerk. In Protect staat het als offline tot je het hervat. De camera’s zelf blijven werken."));
-  else el("fields").append(make("p", cam.paused
-    ? "NestUnifi vraagt Google weer om het beeld van deze camera en zet haar terug in je netwerk, met hetzelfde adres en wachtwoord. Protect vindt haar vanzelf terug."
-    : "NestUnifi vraagt Google dan geen beeld meer van deze camera en haalt haar uit je netwerk. In Protect staat ze als offline tot je haar hervat. Naam, adres en wachtwoord blijven bewaard."),
-    make("p", "De gedeelde videobridge herstart kort, dus de andere camera’s haperen even."));
-  onSubmit(cam.paused ? "Hervatten" : "Pauzeren", () => api("pause", {id: cam.id, paused: !cam.paused}));
+  if (cam.parts) el("fields").append(make("p", cam.paused ? t("pause.mixResume") : t("pause.mixPause")));
+  else el("fields").append(make("p", cam.paused ? t("pause.resume") : t("pause.pause")), make("p", t("pause.bridgeRestart")));
+  onSubmit(cam.paused ? t("action.resume") : t("action.pause"), () => api("pause", {id: cam.id, paused: !cam.paused}));
 }
 function removeCamera(cam) {
-  modal("Apparaat verwijderen");
+  modal(t("remove.title"));
   el("fields").append(make("strong", cam.name));
-  if (cam.parts) el("fields").append(make("p", "NestUnifi stopt dit samengestelde beeld en geeft zijn netwerkadres vrij. Verwijder het ook in UniFi Protect. De camera’s zelf blijven werken."));
-  else el("fields").append(
-    make("p", "NestUnifi stopt deze virtuele camera en geeft haar netwerkadres vrij. Verwijder het apparaat ook in UniFi Protect. De gedeelde videobridge herstart kort, dus de andere camera’s haperen even."),
-    make("p", "Later opnieuw toevoegen kan via Apparaat toevoegen; het apparaat krijgt dan dezelfde netwerkidentiteit. Wil je het niet meer met NestUnifi delen, zet het dan uit bij de Google-koppeling in stap 4."));
+  if (cam.parts) el("fields").append(make("p", t("remove.mix")));
+  else el("fields").append(make("p", t("remove.camera")), make("p", t("remove.readd")));
   el("submit").classList.add("danger");
-  onSubmit("Verwijderen", () => api("remove", {id: cam.id}));
+  onSubmit(t("action.remove"), () => api("remove", {id: cam.id}));
 }
 async function test(cam) {
-  const epoch = modal("Stream testen");
+  const epoch = modal(t("action.test"));
   el("fields").append(make("strong", cam.name));
-  message("modalMessage", "Videopakketten ophalen…");
+  message("modalMessage", t("test.fetching"));
   try {
     const info = await api("test", {id: cam.id});
     if (epoch !== modalEpoch) return;
-    message("modalMessage", info.live ? "Livebeeld ontvangen · " + info.width + " × " + info.height + " · " + info.codec.toUpperCase() : "Geen videopakketten ontvangen. Controleer het livebeeld ook in Google Home.", !info.live);
+    message("modalMessage", info.live ? t("test.live", {width: info.width, height: info.height, codec: info.codec.toUpperCase()}) : t("test.none"), !info.live);
     if (info.live && (info.width !== cam.width || info.height !== cam.height)) {
-      el("fields").append(make("p", "Het ONVIF-profiel vermeldt " + cam.width + " × " + cam.height + ". Overnemen werkt de profielresolutie bij en herstart dit apparaat kort."));
-      onSubmit("Resolutie overnemen", () => api("profile", {id: cam.id}));
+      el("fields").append(make("p", t("test.profileMismatch", {width: cam.width, height: cam.height})));
+      onSubmit(t("test.apply"), () => api("profile", {id: cam.id}));
     }
   } catch (e) { if (epoch === modalEpoch) message("modalMessage", e.message, true); }
 }
 // Five seconds of motion of our own. It shows whether the recorder hears this camera, apart from Google.
 async function motionTest(cam) {
-  const epoch = modal("Testbeweging");
-  el("fields").append(make("strong", cam.name), make("p", "NestUnifi meldt vijf seconden beweging bij deze camera, zonder tussenkomst van Google. Zo zie je of UniFi Protect de meldingen van deze camera ontvangt."));
-  message("modalMessage", "Testbeweging versturen…");
+  const epoch = modal(t("motion.title"));
+  el("fields").append(make("strong", cam.name), make("p", t("motion.explain")));
+  message("modalMessage", t("motion.sending"));
   try {
     const {delivered} = await api("motiontest", {id: cam.id});
     if (epoch !== modalEpoch) return;
-    message("modalMessage", delivered
-      ? "De recorder heeft de testbeweging opgehaald. Ze hoort nu in de tijdlijn van deze camera in Protect te staan. Komen echte bewegingen niet aan? Dan ligt het aan het meldingskanaal van Google: loop stap 2 en 3 van de installatie na."
-      : "De testbeweging is verstuurd, maar de recorder heeft haar niet binnen vier seconden opgehaald. Kijk over een minuut in de tijdlijn van Protect.", !delivered);
+    message("modalMessage", delivered ? t("motion.delivered") : t("motion.notDelivered"), !delivered);
   } catch (e) { if (epoch === modalEpoch) message("modalMessage", e.message, true); }
 }
 async function find() {
-  const epoch = modal("Google-apparaat toevoegen");
-  message("modalMessage", "Apparaten ophalen bij Google…");
+  const epoch = modal(t("add.title"));
+  message("modalMessage", t("add.fetching"));
   try {
-    const {available, configured} = await api("discover");
+    const {available, configured} = await api("discover", {language: lang});
     if (epoch !== modalEpoch) return;
     if (!available.length) {
-      message("modalMessage", "Geen nieuwe apparaten gevonden. Je hebt " + configured + " apparaten ingesteld. Deel nieuwe apparaten met NestUnifi via je Google Device Access-koppeling en zoek opnieuw.");
+      message("modalMessage", t("add.none", {count: configured}));
       return;
     }
     message("modalMessage");
-    const label = make("label", "Beschikbaar via Google");
+    const label = make("label", t("add.available"));
     const select = make("select");
     label.htmlFor = select.id = "googleDevice";
-    const types = {DISPLAY: "Scherm", DOORBELL: "Deurbel", CAMERA: "Camera"};
-    for (const d of available) select.add(new Option(d.name + " · " + types[d.type], d.id));
+    const types = {DISPLAY: "add.typeDisplay", DOORBELL: "kind.doorbell", CAMERA: "kind.camera"};
+    for (const d of available) select.add(new Option(d.name + " · " + t(types[d.type]), d.id));
     el("fields").append(label, select);
     const field = inputName(available[0].name);
     const password = passwordFields();
     select.onchange = () => { field.value = available[select.selectedIndex].name; };
-    el("fields").append(make("p", "Toevoegen herstart de gedeelde videobridge kort. Daarna kun je het apparaat in Protect adopteren."));
-    onSubmit("Toevoegen", () => api("add", {id: select.value, name: field.value, password: password.value}));
+    el("fields").append(make("p", t("add.restartNote")));
+    onSubmit(t("add.submit"), () => api("add", {id: select.value, name: field.value, password: password.value}));
   } catch (e) { if (epoch === modalEpoch) message("modalMessage", e.message, true); }
 }
 el("dialogForm").onsubmit = async e => {
   e.preventDefault();
   if (!submitAction || el("submit").disabled) return;
   el("submit").disabled = el("close").disabled = el("cancel").disabled = true;
-  message("modalMessage", "Wijziging toepassen…");
+  message("modalMessage", t("common.applying"));
   try {
     const result = await submitAction();
     el("modal").close();
-    message("notice", result.already ? "Dit apparaat is al toegevoegd."
-      : (result.removed ? "Verwijderd · " : result.paused ? "Gepauzeerd · " : result.paused === false ? "Hervat · " : "Opgeslagen · ") + result.name);
+    message("notice", result.already ? t("notice.already")
+      : t(result.removed ? "notice.removed" : result.paused ? "notice.paused" : result.paused === false ? "notice.resumed" : "notice.saved",
+        {name: result.name}));
     await refresh().catch(err => message("notice", err.message, true));
   } catch (err) { message("modalMessage", err.message, true); }
   finally { el("submit").disabled = el("close").disabled = el("cancel").disabled = false; }
@@ -489,12 +549,12 @@ function line(...parts) {
 }
 function copyable(value) {
   const row = make("div", undefined, "copy"), field = make("input");
-  const copy = button("Kopiëren", async () => {
-    try { await navigator.clipboard.writeText(value); copy.textContent = "Gekopieerd"; } catch { field.select(); }
+  const copy = button(t("copy.copy"), async () => {
+    try { await navigator.clipboard.writeText(value); copy.textContent = t("copy.copied"); } catch { field.select(); }
   });
   field.readOnly = true;
   field.value = value;
-  field.setAttribute("aria-label", "Waarde om te kopiëren");
+  field.setAttribute("aria-label", t("copy.label"));
   copy.className = "quiet";
   row.append(field, copy);
   return row;
@@ -542,29 +602,30 @@ function stepClient(s, form) {
   const [idLabel, id] = entry("clientId", "Client ID"), [secretLabel, secret] = entry("clientSecret", "Client secret", "password");
   id.value = s.client_id;
   const list = make("ol");
+  // Google's own names for its pages (Branding, Audience, Clients) stay as Google shows them.
   list.append(
-    line("Maak een project aan in ", link("Google Cloud", cloud + "projectcreate"), ". Gebruik het Google-account waarin je Nest-camera’s staan. Dat moet een gewoon Google-account zijn, geen Workspace-account."),
-    line("Open ", link("Branding", cloud + "auth/branding"), " en kies Get started. Vul een app-naam in, bijvoorbeeld NestUnifi, en je e-mailadres. Kies bij Audience voor Personal en rond af. Laat logo en domeinen leeg."),
-    line("Biedt Google geen Personal aan? Kies dan External, open daarna ", link("Audience", cloud + "auth/audience"), " en kies Publish app, zodat de status In production wordt. In de teststatus verloopt de koppeling elke 7 dagen."),
-    line("Open ", link("Clients", cloud + "auth/clients"), ", kies Create client en daarna Web application. Voeg bij Authorized redirect URIs dit adres toe:", copyable(s.register)),
-    line("Kies Create en neem de Client ID en het Client secret hieronder over."));
+    line(...rich("client.step1", {link: link("Google Cloud", cloud + "projectcreate")})),
+    line(...rich("client.step2", {link: link("Branding", cloud + "auth/branding")})),
+    line(...rich("client.step3", {link: link("Audience", cloud + "auth/audience")})),
+    line(...rich("client.step4", {link: link("Clients", cloud + "auth/clients")}), copyable(s.register)),
+    line(t("client.step5")));
   form.onsubmit = e => {
     e.preventDefault();
-    act(form, "Opslaan…", async () => advance(await api("client", {client_id: id.value, client_secret: secret.value})));
+    act(form, t("setup.saving"), async () => advance(await api("client", {client_id: id.value, client_secret: secret.value})));
   };
-  return [make("p", "Controleer bij elke link of bovenaan in Google Cloud je nieuwe project is gekozen."), list, idLabel, id, secretLabel, secret, submit("Opslaan en verder")];
+  return [make("p", t("client.checkProject")), list, idLabel, id, secretLabel, secret, submit(t("setup.saveNext"))];
 }
 function stepConsent(s, form, kind) {
   const first = kind === "cloud";
-  const [label, address] = entry(kind + "Address", "Adres van de pagina waar Google je naartoe stuurde");
-  const begin = submit(first ? "Verbinden met Google" : "Camera’s koppelen"), paste = make("div"), open = link("Google openen in een nieuw tabblad", "");
+  const [label, address] = entry(kind + "Address", t("consent.addressLabel"));
+  const begin = submit(first ? t("consent.connect") : t("consent.link")), paste = make("div"), open = link(t("consent.openGoogle"), "");
   open.className = "primary";
   address.required = false;
   paste.hidden = true;
-  paste.append(open, make("p", "Na het toestaan stuurt Google je door. Kopieer het volledige adres uit de adresbalk van die pagina en plak het hieronder."), label, address, submit("Verder"));
+  paste.append(open, make("p", t("consent.pasteNote")), label, address, submit(t("consent.next")));
   form.onsubmit = e => {
     e.preventDefault();
-    if (paste.hidden) act(form, "Google openen…", async () => {
+    if (paste.hidden) act(form, t("consent.opening"), async () => {
       const {url} = await api("consent", {kind});
       if (!s.manual) {
         location.assign(url);
@@ -575,36 +636,33 @@ function stepConsent(s, form, kind) {
       paste.hidden = false;
       address.required = true;
     });
-    else act(form, first ? "Google Cloud wordt ingericht. Dit duurt ongeveer een minuut…" : "Koppeling afronden…",
+    else act(form, first ? t("consent.settingUp") : t("consent.finishing"),
       async () => advance(await api("code", returned(address.value))));
   };
-  return [make("p", first
-    ? "NestUnifi zet nu zelf de benodigde API’s aan en maakt het meldingskanaal voor beweging en de deurbel aan. Google vraagt daarvoor één keer toegang tot je Cloud-project. NestUnifi gebruikt die toegang alleen voor deze stap en bewaart haar niet."
-    : "Kies bij Google je woning en zet de camera’s en deurbellen aan die je wilt gebruiken."),
-    make("p", "Meldt Google dat de app niet is geverifieerd? Dat gebeurt als je in stap 1 External koos. Het is je eigen app: kies Advanced en daarna Go to NestUnifi (unsafe)."), begin, paste];
+  return [make("p", first ? t("consent.cloudExplain") : t("consent.linkExplain")),
+    make("p", t("consent.unverified")), begin, paste];
 }
 function stepProject(s, form) {
   const [label, project] = entry("accessProject", "Project ID");
   project.value = s.project;
   const list = make("ol");
   list.append(
-    line("Open de ", link("Device Access Console", "https://console.nest.google.com/device-access"), ", accepteer de voorwaarden en betaal de eenmalige registratie van US$ 5."),
-    line("Kies Create project en geef het een naam. Vul bij OAuth client ID dit in:", copyable(s.client_id)),
-    s.topic ? line("Kies Enable events en maak het project aan. Open daarna het project, kies bij Pub/Sub topic voor Enable events with PubSub topic en vul dit in:", copyable(s.topic))
-      : line("Maak het project aan."),
-    line("Neem de Project ID van het project hieronder over."));
+    line(...rich("project.step1", {link: link("Device Access Console", "https://console.nest.google.com/device-access")})),
+    line(t("project.step2"), copyable(s.client_id)),
+    s.topic ? line(t("project.step3Events"), copyable(s.topic)) : line(t("project.step3")),
+    line(t("project.step4")));
   form.onsubmit = e => {
     e.preventDefault();
-    act(form, "Opslaan…", async () => advance(await api("project", {project: project.value})));
+    act(form, t("setup.saving"), async () => advance(await api("project", {project: project.value})));
   };
-  return [list, label, project, submit("Opslaan en verder")];
+  return [list, label, project, submit(t("setup.saveNext"))];
 }
 function stepCameras(s, form) {
   const box = make("div"), rows = [];
   // Runs once the step is on the page. A failure from the previous attempt stays visible while the list loads.
   queueMicrotask(async () => {
     const status = form.querySelector(".message"), failure = status.textContent;
-    if (!failure) status.textContent = "Apparaten ophalen bij Google…";
+    if (!failure) status.textContent = t("add.fetching");
     try {
       await list();
       if (!failure) status.textContent = "";
@@ -614,8 +672,8 @@ function stepCameras(s, form) {
     }
   });
   async function list() {
-    const {available} = await api("discover");
-    if (!available.length) throw new Error(s.cameras ? "Alle gedeelde apparaten zijn al toegevoegd." : "Google deelt nog geen camera’s met NestUnifi. Open stap 4 opnieuw en zet daar je camera’s aan.");
+    const {available} = await api("discover", {language: lang});
+    if (!available.length) throw new Error(s.cameras ? t("cameras.allAdded") : t("cameras.noneShared"));
     // Google gives unnamed devices the same label, and two cameras cannot share a name.
     const taken = new Set(devices.map(d => d.name.toLowerCase()));
     for (const device of available) {
@@ -625,25 +683,25 @@ function stepCameras(s, form) {
       taken.add(label.toLowerCase());
       check.type = "checkbox";
       check.checked = true;
-      check.setAttribute("aria-label", device.name + " toevoegen");
+      check.setAttribute("aria-label", t("cameras.addName", {name: device.name}));
       name.value = label;
       name.maxLength = 48;
-      name.setAttribute("aria-label", "ONVIF-naam voor " + device.name);
+      name.setAttribute("aria-label", t("cameras.nameFor", {name: device.name}));
       row.append(check, name);
       rows.push({id: device.id, check, name});
       box.append(row);
     }
-    box.append(make("p", "Kies één wachtwoord voor deze camera’s. UniFi Protect vraagt erom bij het adopteren."));
+    box.append(make("p", t("cameras.passwordNote")));
     const password = passwordFields(box);
-    box.append(submit("Toevoegen"));
+    box.append(submit(t("add.submit")));
     form.onsubmit = e => {
       e.preventDefault();
-      act(form, "Toevoegen…", async note => {
+      act(form, t("cameras.adding"), async note => {
         const chosen = rows.filter(r => r.check.checked);
-        if (!chosen.length) throw new Error("Kies minstens één apparaat.");
+        if (!chosen.length) throw new Error(t("cameras.pickOne"));
         try {
           for (const [i, r] of chosen.entries()) {
-            note.textContent = r.name.value + " toevoegen (" + (i + 1) + " van " + chosen.length + "). Dit duurt ongeveer een minuut per camera…";
+            note.textContent = t("cameras.progress", {name: r.name.value, index: i + 1, total: chosen.length});
             await api("add", {id: r.id, name: r.name.value, password: password.value});
           }
         } catch (e) {
@@ -653,18 +711,19 @@ function stepCameras(s, form) {
           return renderSetup([e.message, true]);
         }
         await showOverview();
-        message("notice", "Camera’s toegevoegd. Zet in UniFi Protect bij Settings → System de camera’s van derden (Third-Party Cameras) aan en adopteer ze met gebruikersnaam " + (devices[0]?.username || "nestunifi") + " en het zojuist gekozen wachtwoord.");
+        message("notice", t("cameras.added", {username: devices[0]?.username || "nestunifi"}));
       });
     };
   }
-  return [make("p", "Gebruik camera’s met vaste voeding. De bridge streamt continu, dus een camera op batterij raakt snel leeg."), box];
+  return [make("p", t("cameras.wiredNote")), box];
 }
+// Each step: the key of its title, whether it is done, and what it shows.
 const steps = [
-  ["Google Cloud-project en inlog-app", s => s.client, stepClient],
-  ["Google Cloud automatisch inrichten", s => s.cloud, (s, form) => stepConsent(s, form, "cloud")],
-  ["Device Access-project", s => Boolean(s.project), stepProject],
-  ["Camera’s koppelen", s => s.linked, (s, form) => stepConsent(s, form, "link")],
-  ["Camera’s toevoegen", s => s.cameras > 0, stepCameras]
+  ["steps.client", s => s.client, stepClient],
+  ["steps.cloud", s => s.cloud, (s, form) => stepConsent(s, form, "cloud")],
+  ["steps.project", s => Boolean(s.project), stepProject],
+  ["steps.link", s => s.linked, (s, form) => stepConsent(s, form, "link")],
+  ["steps.cameras", s => s.cameras > 0, stepCameras]
 ];
 function renderSetup(note) {
   const s = setupState, current = steps.findIndex(([, done]) => !done(s)), open = openStep ?? current;
@@ -673,7 +732,7 @@ function renderSetup(note) {
     const item = make("li", undefined, "step"), head = button("", () => { openStep = open === i ? -2 : i; renderSetup(); });
     item.dataset.state = done(s) ? "done" : i === current ? "current" : "todo";
     head.className = "step-head";
-    head.append(make("span", done(s) ? "✓" : String(i + 1), "step-mark"), make("span", title));
+    head.append(make("span", done(s) ? "✓" : String(i + 1), "step-mark"), make("span", t(title)));
     head.setAttribute("aria-expanded", String(open === i));
     // A later step needs what the earlier ones produce.
     head.disabled = current !== -1 && i > current;
@@ -695,35 +754,41 @@ function renderNotify(s) {
   const box = el("notify");
   box.hidden = !(s.linked && s.cameras);
   if (box.hidden || box.firstChild) return;
-  const form = make("form"), [label, url] = entry("notifyUrl", "Webadres van je webhook", "url"), note = make("p", undefined, "message");
+  const form = make("form"), [label, url] = entry("notifyUrl", t("notify.urlLabel"), "url"), note = make("p", undefined, "message");
   url.required = false;
   url.placeholder = "https://";
   note.setAttribute("role", "status");
-  const checks = [["chime", "Aanbellen"], ["person", "Persoon gezien"], ["motion", "Beweging"], ["health", "Storingen en nieuwe versies"]].map(([value, title]) => {
+  const checks = [["chime", "notify.chime"], ["person", "notify.person"], ["motion", "notify.motion"], ["health", "notify.health"]].map(([value, title]) => {
     const row = make("label", undefined, "pick"), check = make("input");
     check.type = "checkbox";
     check.value = value;
-    row.append(check, title);
+    row.append(check, t(title));
     return row;
   });
+  // The language of the messages themselves, apart from the language of this page. English until chosen.
+  const languageLabel = make("label", t("notify.language")), language = make("select");
+  language.id = languageLabel.htmlFor = "notifyLanguage";
+  for (const [code, name] of Object.entries(languages)) language.add(new Option(name, code));
   const chosen = () => checks.map(row => row.firstChild).filter(check => check.checked).map(check => check.value);
   const fill = settings => {
     url.value = settings.url;
+    language.value = settings.language in languages ? settings.language : "en";
     for (const row of checks) row.firstChild.checked = row.firstChild.value === "health" ? settings.health : settings.events.includes(row.firstChild.value);
   };
-  const save = async () => fill(await api("notify", {url: url.value, events: chosen().filter(v => v !== "health"), health: chosen().includes("health")}));
-  const row = submit("Opslaan"), tryOut = button("Opslaan en testen", () => {
-    if (form.reportValidity()) act(form, "Testmelding versturen…", async status => { await save(); await api("notifytest"); status.textContent = "Testmelding verstuurd."; });
+  const save = async () => fill(await api("notify", {url: url.value, events: chosen().filter(v => v !== "health"),
+    health: chosen().includes("health"), language: language.value}));
+  const row = submit(t("common.save")), tryOut = button(t("notify.saveTest"), () => {
+    if (form.reportValidity()) act(form, t("notify.sending"), async status => { await save(); await api("notifytest"); status.textContent = t("notify.sent"); });
   });
   tryOut.className = "quiet";
   row.prepend(tryOut);
   form.onsubmit = e => {
     e.preventDefault();
-    act(form, "Opslaan…", async status => { await save(); status.textContent = url.value ? "Opgeslagen." : "Opgeslagen. Meldingen staan uit."; });
+    act(form, t("setup.saving"), async status => { await save(); status.textContent = url.value ? t("notify.saved") : t("notify.savedOff"); });
   };
-  form.append(label, url, ...checks, row, note);
-  box.append(make("h2", "Meldingen"), make("p", "UniFi Protect kent van deze camera’s alleen beweging. Wil je ook weten wanneer er wordt aangebeld of wanneer er iets hapert, vul dan het adres van een webhook in, bijvoorbeeld van een automatisering in Home Assistant. NestUnifi stuurt er per gebeurtenis een JSON-bericht naartoe met de velden title, message, event, camera en time. Laat het adres leeg om meldingen uit te zetten."), form);
-  act(form, "Instellingen laden…", async () => fill(await api("notify")));
+  form.append(label, url, languageLabel, language, ...checks, row, note);
+  box.append(make("h2", t("notify.title")), make("p", t("notify.explain")), form);
+  act(form, t("notify.loading"), async () => fill(await api("notify")));
 }
 // A new installation can take over a backup. Any other one can make one.
 function renderBackup(s) {
@@ -731,11 +796,11 @@ function renderBackup(s) {
   note.setAttribute("role", "status");
   box.replaceChildren();
   const failed = e => {
-    note.textContent = e instanceof SyntaxError ? "Dit bestand is geen back-up van NestUnifi." : e.message;
+    note.textContent = e instanceof SyntaxError ? t("backup.notBackup") : e.message;
     note.classList.add("error");
   };
   if (!s.cameras) {
-    const file = make("input"), pick = button("Back-up terugzetten", () => file.click());
+    const file = make("input"), pick = button(t("backup.restore"), () => file.click());
     file.type = "file";
     file.accept = ".json,application/json";
     file.hidden = true;
@@ -745,18 +810,18 @@ function renderBackup(s) {
       if (!chosen) return;
       pick.disabled = true;
       note.classList.remove("error");
-      note.textContent = "Back-up terugzetten…";
+      note.textContent = t("backup.restoring");
       try {
         setupState = await api("restore", {backup: JSON.parse(await chosen.text())});
         openStep = null;
         if (setupState.linked && setupState.cameras) {
           await showOverview();
-          message("notice", "Back-up teruggezet. Je camera’s starten nu.");
+          message("notice", t("backup.restored"));
         } else renderSetup();
       } catch (e) { failed(e); }
       finally { pick.disabled = false; file.value = ""; }
     };
-    box.append(make("h2", "Verhuizen"), make("p", "Draaide NestUnifi eerder op een ander systeem? Zet het daar eerst uit, want beide zouden dezelfde netwerkadressen gebruiken. Zet daarna hier de back-up terug; de stappen hierboven zijn dan niet meer nodig."), pick, file, note);
+    box.append(make("h2", t("backup.moveTitle")), make("p", t("backup.moveExplain")), pick, file, note);
     return;
   }
   // A button that asks the server for a file and hands it to the browser.
@@ -779,50 +844,50 @@ function renderBackup(s) {
     btn.className = "quiet";
     return btn;
   };
-  box.append(make("h2", "Back-up"), make("p", "Het bestand bevat je instellingen en de koppeling met Google. Bewaar het veilig en deel het met niemand: wie het heeft, kan je camera’s bekijken."),
-    download("Back-up downloaden", "backup", "backup"),
-    make("h2", "Hulp bij een probleem"), make("p", "Het diagnosebestand bevat de versie, de toestand van elk onderdeel en de laatste logregels. Wachtwoorden, sleutels en de koppeling met Google staan er niet in; de namen en netwerkadressen van je camera’s wel. Voeg het toe als je een probleem meldt."),
-    download("Diagnose downloaden", "diagnose", "diagnose"), note);
+  box.append(make("h2", t("backup.title")), make("p", t("backup.explain")),
+    download(t("backup.download"), "backup", "backup"),
+    make("h2", t("backup.helpTitle")), make("p", t("backup.helpExplain")),
+    download(t("backup.diagnose"), "diagnose", "diagnose"), note);
 }
 // Several cameras side by side in one picture, with the sound of all of them in one track: first to look at, then
 // as a camera of its own that a recorder can adopt.
 function showMix() {
-  const form = el("mixForm"), note = make("p", undefined, "message"), row = submit("Als camera toevoegen");
+  const form = el("mixForm"), note = make("p", undefined, "message"), row = submit(t("mix.add"));
   note.setAttribute("role", "status");
   const checks = devices.filter(cam => !cam.paused && !cam.parts).map(cam => {
     const label = make("label", undefined, "pick"), check = make("input");
     check.type = "checkbox";
     check.value = cam.id;
     check.disabled = !cam.live;
-    label.append(check, cam.name + (cam.live ? "" : " · geen beeld"));
+    label.append(check, cam.live ? cam.name : t("mix.noVideo", {name: cam.name}));
     return label;
   });
   // The chosen cameras, in the order of the list. Gives nothing and says why when the number does not fit.
   const chosen = () => {
     const picked = checks.map(label => label.firstChild).filter(check => check.checked);
     const fits = picked.length >= 2 && picked.length <= 4;
-    note.textContent = fits ? "" : "Kies twee tot vier camera’s.";
+    note.textContent = fits ? "" : t("mix.pick");
     note.classList.toggle("error", !fits);
     return fits ? picked : null;
   };
-  const look = button("Eerst bekijken", () => {
+  const look = button(t("mix.preview"), () => {
     const picked = chosen();
-    if (picked) watch({name: "Samengesteld beeld", trial: picked.map(check => check.value)});
+    if (picked) watch({name: t("kind.mix"), trial: picked.map(check => check.value)});
   });
   look.className = "quiet";
   row.prepend(look);
-  form.replaceChildren(make("p", "Kies twee tot vier camera’s. NestUnifi zet ze naast elkaar in één beeld en mengt hun geluid. Bekijk het resultaat eerst, of voeg het toe als camera: het krijgt dan een eigen adres in je netwerk en je adopteert het in UniFi Protect zoals elke andere camera."),
-    make("p", "Het samenvoegen kost rekenkracht zolang iemand kijkt. Neemt Protect het beeld doorlopend op, dan is dat de hele dag."), ...checks, row, note);
+  form.replaceChildren(make("p", t("mix.explain")), make("p", t("mix.cost")), ...checks, row, note);
   form.onsubmit = e => {
     e.preventDefault();
     const picked = chosen();
     if (!picked) return;
-    modal("Samengesteld beeld toevoegen");
+    modal(t("mix.addTitle"));
     el("fields").append(make("p", picked.map(check => check.parentNode.textContent).join(" + ")));
-    const field = inputName("Samengesteld beeld"), password = passwordFields();
+    // The suggested name becomes the camera's ONVIF name, in the language chosen now.
+    const field = inputName(t("kind.mix")), password = passwordFields();
     field.select();
-    el("fields").append(make("p", "Adopteer het beeld in UniFi Protect met gebruikersnaam " + devices.find(cam => cam.id === picked[0].value).username + " en dit wachtwoord."));
-    onSubmit("Toevoegen", async () => {
+    el("fields").append(make("p", t("mix.adopt", {username: devices.find(cam => cam.id === picked[0].value).username})));
+    onSubmit(t("add.submit"), async () => {
       const result = await api("mixadd", {ids: picked.map(check => check.value), name: field.value, password: password.value});
       el("mix").hidden = true;
       el("overview").hidden = false;
@@ -859,17 +924,35 @@ el("openSetup").onclick = async () => {
     showSetup();
   } catch (e) { message("notice", e.message, true); }
 };
+// Another language redraws what is on screen from what the page already knows. An open dialog closes, unless it
+// is busy saving.
+function switchLanguage(code) {
+  lang = code in languages ? code : "en";
+  try { localStorage.setItem("nestunifi-language", lang); } catch {}
+  translatePage();
+  if (el("modal").open && !el("cancel").disabled) el("modal").close();
+  if (!el("overview").hidden && lastState) render(lastState);
+  if (!el("setup").hidden && setupState) {
+    el("notify").replaceChildren();  // Built once otherwise, see renderNotify.
+    renderSetup();
+  }
+  if (!el("mix").hidden) showMix();
+}
+el("language").onchange = () => switchLanguage(el("language").value);
 async function start() {
   const back = new URLSearchParams(location.search), returning = location.pathname === "/oauth2callback";
   let note;
   // Take the one-time code out of the address bar and the history before anything else.
   if (returning) history.replaceState(null, "", "/");
+  await loadWords();
+  el("language").value = lang;
+  message("notice", t("overview.loading"));
   try {
     if (returning && back.get("code")) {
-      message("notice", "Koppeling met Google afronden. Dit kan een minuut duren…");
+      message("notice", t("start.finishing"));
       try { setupState = await api("code", {code: back.get("code"), state: back.get("state")}); }
       catch (e) { note = [e.message, true]; }
-    } else if (returning) note = ["Google heeft geen toestemming doorgegeven. Start de stap opnieuw.", true];
+    } else if (returning) note = [t("start.noConsent"), true];
     setupState = setupState || await api("setup");
     el("openSetup").hidden = false;
     if (returning || !setupState.linked || !setupState.cameras) showSetup(note);

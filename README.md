@@ -5,6 +5,21 @@ Nederlands · [English](README.en.md)
 NestUnifi zet Google Nest-camera's, -deurbellen en Nest Hubs in UniFi Protect. Elke camera verschijnt in je
 netwerk als een eigen ONVIF-camera met een eigen adres, die je in Protect adopteert zoals elke andere camera.
 
+## Talen
+
+NestUnifi spreekt Engels en Nederlands. Engels is de standaard.
+
+- **Beheerpagina.** Kies bovenaan de pagina English of Nederlands; je browser onthoudt de keuze. Bij een eerste
+  bezoek krijgt een browser die op Nederlands staat Nederlands. Alles op de pagina volgt de keuze: de
+  installatiestappen, de camerakaarten en dialogen, datums en tijden, en de foutmeldingen die NestUnifi terugstuurt.
+- **Webhookberichten.** Kies onder het tandwiel de taal van de meldingen, los van de taal van de pagina. Zolang je
+  niets kiest, zijn ze in het Engels. Alleen de leesbare tekst verandert; de velden `event` en `camera` zijn in
+  elke taal gelijk.
+- **Nieuwe camera's.** Een apparaat zonder naam bij Google krijgt als voorstel Deurbel of Camera in de taal van de
+  pagina, en een samengesteld beeld heet op je tv Samengesteld beeld. Namen die je al hebt bewaard veranderen nooit.
+- **Installatie.** `install.sh`, de foutmelding van Docker Compose over een ontbrekende netwerkinterface en de
+  pagina voor bezoekers van buiten je netwerk zeggen alles eerst in het Engels en daarna in het Nederlands.
+
 ## Wat je nodig hebt
 
 - Een Linux-systeem dat altijd aan staat, met Docker Engine en Docker Compose v2. Een NAS, mini-pc of
@@ -71,7 +86,7 @@ De naam van de interface vind je met `ip -4 route show default`, achter het woor
   webhook in, bijvoorbeeld van een automatisering in Home Assistant, en NestUnifi stuurt daar een JSON-bericht
   naartoe wanneer er wordt aangebeld, wanneer een persoon is gezien of wanneer er iets hapert: de koppeling met
   Google, het meldingskanaal of een camera die vijf minuten geen beeld geeft. Het bericht heeft de velden `title`,
-  `message`, `event`, `camera` en `time`.
+  `message`, `event`, `camera` en `time`. Kies daar ook de taal van de meldingen (zie [Talen](#talen)).
 - **Komt beweging niet aan in Protect?** Kies bij de camera voor Testbeweging sturen. Staat die wel in de tijdlijn
   van Protect, dan ligt het aan het meldingskanaal van Google en wijst de beheerpagina de stap aan die het herstelt.
 - **Camera's samenvoegen.** Met Samenvoegen op de beheerpagina zet je twee tot vier camera's naast elkaar in één

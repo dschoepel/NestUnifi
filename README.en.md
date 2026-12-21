@@ -5,8 +5,20 @@
 NestUnifi brings Google Nest cameras, doorbells and Nest Hubs into UniFi Protect. Each camera appears on your
 network as an ONVIF camera with an address of its own, and you adopt it in Protect like any other camera.
 
-The admin page is available in English and Dutch. Choose the language at the top of the page; your browser
-remembers it.
+## Languages
+
+NestUnifi speaks English and Dutch. English is the default.
+
+- **Admin page.** Choose English or Nederlands at the top of the page; your browser remembers it. On a first
+  visit, a browser set to Dutch gets Dutch. Everything on the page follows the choice: the setup steps, the
+  camera cards and dialogs, dates and times (US style in English), and the error messages NestUnifi sends back.
+- **Webhook messages.** Under the gear icon, choose the language of the messages separately from the page's
+  language. Until you choose, they're in English. Only the readable text changes; the `event` and `camera`
+  fields are the same in every language.
+- **New cameras.** A device Google gives no name is suggested as Doorbell or Camera in the page's language, and
+  a combined view is cast to a TV as Combined view. Names you've already saved never change.
+- **Installer.** `install.sh`, the Docker Compose error about a missing network interface, and the page shown
+  to visitors outside your network say everything in English, then in Dutch.
 
 ## What you need
 
@@ -74,8 +86,7 @@ You'll find the interface name with `ip -4 route show default`, after the word `
   of a webhook of your own, for example an automation in Home Assistant, and NestUnifi sends it a JSON message
   when the doorbell rings, when a person is seen, or when something goes wrong: the Google link, the event
   channel, or a camera that gives no video for five minutes. The message has the fields `title`, `message`,
-  `event`, `camera` and `time`. Choose the language of the messages there too; `event` and `camera` are the
-  same in every language, so automations can rely on them.
+  `event`, `camera` and `time`. Choose the language of the messages there too (see [Languages](#languages)).
 - **Motion doesn't reach Protect?** Choose Send test motion for the camera. If that does show in the Protect
   timeline, the problem is Google's event channel, and the admin page points to the step that fixes it.
 - **Combining cameras.** With Combine on the admin page you put two to four cameras side by side in one

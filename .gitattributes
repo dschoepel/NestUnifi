@@ -1,0 +1,5 @@
+# Keep Linux line endings everywhere, also in a Windows checkout: the image runs these scripts and applies
+# these patches on Linux, where a carriage return breaks them.
+* text=auto eol=lf
+# Stored by upstream with Windows line endings; left exactly as it is.
+admin/assets/ICONS-LICENSE -text

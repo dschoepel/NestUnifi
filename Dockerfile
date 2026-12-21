@@ -17,6 +17,7 @@ COPY --from=build /out/nest-bridge /out/nest-camera /usr/local/bin/
 COPY --from=media /mediamtx /usr/local/bin/mediamtx
 COPY admin/web.py admin/worker.py admin/mixer.py admin/cast.py admin/google_api.py admin/index.html admin/app.css admin/app.js suite/runtime.py suite/lease.py /app/
 COPY admin/assets /app/assets
+COPY admin/locales /app/locales
 COPY UPSTREAM-LICENSE /usr/share/licenses/nest-bridge/LICENSE
 COPY suite/upstream/LICENSE /usr/share/licenses/onvif-proxy/LICENSE
 COPY --from=build /out/mediamtx-LICENSE /usr/share/licenses/mediamtx/LICENSE

@@ -1,0 +1,19 @@
+{
+  "page.title": "NestUnifi · Camerabeheer",
+  "header.home": "NestUnifi start",
+  "header.language": "Taal",
+  "header.setup": "Installatie en Google-koppeling",
+  "setup.title": "NestUnifi instellen",
+  "setup.description": "Vijf stappen, eenmalig. Wat automatisch kan, doet NestUnifi zelf.",
+  "nav.toOverview": "Naar het overzicht",
+  "overview.title": "Cameraoverzicht",
+  "overview.mix": "Samenvoegen",
+  "overview.mixTitle": "Camera’s samenvoegen tot één beeld",
+  "overview.refresh": "Overzicht vernieuwen",
+  "overview.addDevice": "Apparaat toevoegen",
+  "overview.filterLabel": "Filter op apparaattype",
+  "overview.loading": "Apparaten laden…",
+  "mix.title": "Camera’s samenvoegen",
+  "mix.description": "Twee tot vier camera’s in één beeld, met hun geluid in één spoor.",
+  "dialog.close": "Sluiten"
+}

@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="nl">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#111023" />
-    <title>NestUnifi · Camerabeheer</title>
+    <title data-i18n="page.title">NestUnifi · Camera management</title>
     <link rel="icon" href="/assets/aperture.svg" />
     <link rel="stylesheet" href="/app.css" />
     <script defer src="/assets/hls.light.min.js"></script>
@@ -13,18 +13,24 @@
   <body>
     <header>
       <div class="bar">
-        <a class="brand" href="/" aria-label="NestUnifi start"
+        <a class="brand" href="/" aria-label="NestUnifi home" data-i18n-aria-label="header.home"
           ><span class="brand-mark"
             ><img src="/assets/aperture.svg" alt="" /></span
           >Nest<span class="brand-tail">Unifi</span></a
         >
         <div class="toolbar">
           <span id="bridge" class="pill" hidden></span>
+          <select id="language" class="language" aria-label="Language" data-i18n-aria-label="header.language">
+            <option value="en" lang="en">English</option>
+            <option value="nl" lang="nl">Nederlands</option>
+          </select>
           <button
             class="quiet icon-button"
             id="openSetup"
-            title="Installatie en Google-koppeling"
-            aria-label="Installatie en Google-koppeling"
+            title="Setup and Google link"
+            aria-label="Setup and Google link"
+            data-i18n-title="header.setup"
+            data-i18n-aria-label="header.setup"
             hidden
           >
             <img src="/assets/gear-six.svg" alt="" />
@@ -36,12 +42,12 @@
       <section id="setup" hidden>
         <div class="section-head">
           <div>
-            <h1>NestUnifi instellen</h1>
-            <p class="overview-status">
-              Vijf stappen, eenmalig. Wat automatisch kan, doet NestUnifi zelf.
+            <h1 data-i18n="setup.title">Set up NestUnifi</h1>
+            <p class="overview-status" data-i18n="setup.description">
+              Five steps, one time. NestUnifi handles everything it can automatically.
             </p>
           </div>
-          <button class="quiet" id="setupClose" hidden>Naar het overzicht</button>
+          <button class="quiet" id="setupClose" data-i18n="nav.toOverview" hidden>Back to overview</button>
         </div>
         <ol id="steps" class="steps"></ol>
         <div id="backup" class="backup"></div>
@@ -50,20 +56,22 @@
       <section id="overview">
         <div class="section-head">
           <div>
-            <h1>Cameraoverzicht</h1>
+            <h1 data-i18n="overview.title">Camera overview</h1>
             <p class="overview-status" id="overviewStatus" hidden><span id="summary"></span> · <span id="endpoints"></span></p>
           </div>
           <div class="toolbar">
-            <button class="quiet" id="openMix" title="Camera’s samenvoegen tot één beeld">Samenvoegen</button
+            <button class="quiet" id="openMix" title="Combine cameras into one picture" data-i18n="overview.mix" data-i18n-title="overview.mixTitle">Combine</button
             ><button
               class="quiet icon-button"
               id="refresh"
-              title="Overzicht vernieuwen"
-              aria-label="Overzicht vernieuwen"
+              title="Refresh overview"
+              aria-label="Refresh overview"
+              data-i18n-title="overview.refresh"
+              data-i18n-aria-label="overview.refresh"
             >
               <img src="/assets/arrows-clockwise.svg" alt="" /></button
             ><button class="primary" id="find">
-              <img src="/assets/plus.svg" alt="" />Apparaat toevoegen
+              <img src="/assets/plus.svg" alt="" /><span data-i18n="overview.addDevice">Add device</span>
             </button>
           </div>
         </div>
@@ -76,20 +84,21 @@
           id="filters"
           class="filters"
           role="group"
-          aria-label="Filter op apparaattype"
+          aria-label="Filter by device type"
+          data-i18n-aria-label="overview.filterLabel"
         ></div>
-        <p class="message notice" id="notice" role="status">Apparaten laden…</p>
+        <p class="message notice" id="notice" role="status">Loading devices…</p>
         <div id="devices"></div>
       </section>
       <section id="mix" hidden>
         <div class="section-head">
           <div>
-            <h1>Camera’s samenvoegen</h1>
-            <p class="overview-status">
-              Twee tot vier camera’s in één beeld, met hun geluid in één spoor.
+            <h1 data-i18n="mix.title">Combine cameras</h1>
+            <p class="overview-status" data-i18n="mix.description">
+              Two to four cameras in one picture, with their sound in one track.
             </p>
           </div>
-          <button class="quiet" id="mixClose">Naar het overzicht</button>
+          <button class="quiet" id="mixClose" data-i18n="nav.toOverview">Back to overview</button>
         </div>
         <form id="mixForm" class="backup"></form>
       </section>
@@ -101,7 +110,8 @@
           <button
             type="button"
             class="close icon-button"
-            aria-label="Sluiten"
+            aria-label="Close"
+            data-i18n-aria-label="dialog.close"
             id="close"
           >
             <img src="/assets/x.svg" alt="" />
@@ -110,8 +120,8 @@
         <div id="fields"></div>
         <p id="modalMessage" class="message" role="status"></p>
         <div class="actions">
-          <button class="quiet" id="cancel" type="button">Sluiten</button
-          ><button class="primary" id="submit" hidden>Opslaan</button>
+          <button class="quiet" id="cancel" type="button" data-i18n="dialog.close">Close</button
+          ><button class="primary" id="submit" hidden>Save</button>
         </div>
       </form>
     </dialog>

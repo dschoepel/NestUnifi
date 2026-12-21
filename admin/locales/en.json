@@ -1,0 +1,19 @@
+{
+  "page.title": "NestUnifi · Camera management",
+  "header.home": "NestUnifi home",
+  "header.language": "Language",
+  "header.setup": "Setup and Google link",
+  "setup.title": "Set up NestUnifi",
+  "setup.description": "Five steps, one time. NestUnifi handles everything it can automatically.",
+  "nav.toOverview": "Back to overview",
+  "overview.title": "Camera overview",
+  "overview.mix": "Combine",
+  "overview.mixTitle": "Combine cameras into one picture",
+  "overview.refresh": "Refresh overview",
+  "overview.addDevice": "Add device",
+  "overview.filterLabel": "Filter by device type",
+  "overview.loading": "Loading devices…",
+  "mix.title": "Combine cameras",
+  "mix.description": "Two to four cameras in one picture, with their sound in one track.",
+  "dialog.close": "Close"
+}

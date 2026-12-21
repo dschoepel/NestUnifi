@@ -26,6 +26,9 @@ STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/oauth2callback": ("
 for asset in (ASSETS / "assets").glob("*.svg"):
     STATIC["/assets/" + asset.name] = ("assets/" + asset.name, "image/svg+xml")
 STATIC["/assets/hls.light.min.js"] = ("assets/hls.light.min.js", "text/javascript")
+# The page's words in each language.
+for locale in (ASSETS / "locales").glob("*.json"):
+    STATIC["/locales/" + locale.name] = ("locales/" + locale.name, "application/json; charset=utf-8")
 LIVE = re.compile(r"/live/(cam-[a-z0-9-]+|mix)/([A-Za-z0-9_-]+\.(?:m3u8|ts))")
 # A cast device plays a stream only when any website may read it. So it gets an address of its own that holds a
 # key no website can guess, and the address the page itself plays stays closed to other websites.

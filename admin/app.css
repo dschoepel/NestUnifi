@@ -420,6 +420,24 @@ input:focus,
 select:focus {
   border-color: #c492ff;
 }
+/* The language choice in the header, shaped like the quiet buttons beside it. */
+select.language {
+  width: auto;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: #ffffff0c;
+  border: 1px solid var(--line);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+select.language:hover {
+  background: #ffffff1b;
+}
+select.language option {
+  background: #121222;
+}
 .action-option {
   width: 100%;
   justify-content: flex-start;

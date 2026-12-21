@@ -6,6 +6,53 @@ const make = (tag, text, cls) => {
   if (cls) node.className = cls;
   return node;
 };
+// The page's words in English and Dutch. English is the default and stands in for a word Dutch lacks.
+const languages = {en: "English", nl: "Nederlands"};
+const words = {en: {}, nl: {}};
+let lang = "en";
+function chosenLanguage() {
+  let stored = null;
+  try { stored = localStorage.getItem("nestunifi-language"); } catch {}
+  if (stored in languages) return stored;
+  return /^nl\b/i.test(navigator.language || "") ? "nl" : "en";
+}
+// The text for a key, with {name} placeholders filled from params. A params.count picks the key's ".one" or
+// ".other" form when the key has those instead of a text of its own.
+function t(key, params = {}) {
+  let text;
+  for (const code of [lang, "en"]) {
+    const table = words[code];
+    if ("count" in params && !(key in table)) {
+      const form = new Intl.PluralRules(code === "en" ? "en-US" : "nl-NL").select(params.count);
+      text = table[key + "." + form] ?? table[key + ".other"];
+    } else text = table[key];
+    if (text !== undefined) break;
+  }
+  if (text === undefined) {
+    console.warn("NestUnifi: no text for " + key);
+    return key;
+  }
+  return text.replace(/\{(\w+)\}/g, (whole, name) => name in params ? String(params[name]) : whole);
+}
+const known = key => key in words.en || key in words[lang];
+// Elements in index.html name their words with data-i18n, data-i18n-title and data-i18n-aria-label.
+// Without a word the element keeps the English text it has in the HTML.
+function translatePage() {
+  document.documentElement.lang = lang;
+  for (const node of document.querySelectorAll("[data-i18n]")) if (known(node.dataset.i18n)) node.textContent = t(node.dataset.i18n);
+  for (const node of document.querySelectorAll("[data-i18n-title]")) if (known(node.dataset.i18nTitle)) node.title = t(node.dataset.i18nTitle);
+  for (const node of document.querySelectorAll("[data-i18n-aria-label]")) if (known(node.dataset.i18nAriaLabel)) node.setAttribute("aria-label", t(node.dataset.i18nAriaLabel));
+}
+async function loadWords() {
+  lang = chosenLanguage();
+  await Promise.all(Object.keys(languages).map(async code => {
+    try {
+      const r = await fetch("/locales/" + code + ".json");
+      if (r.ok) words[code] = await r.json();
+    } catch {}
+  }));
+  translatePage();
+}
 function message(id, value = "", error = false) {
   const node = el(id);
   node.textContent = value;
@@ -124,8 +171,9 @@ function attention({google, link_expires, events}) {
   if (link_expires * 1000 > Date.now()) return ["De koppeling met Google verloopt op " + when(link_expires * 1000) + ", omdat de inlog-app in Google Cloud nog op Testing staat. Kies daar bij Audience voor Publish app en koppel daarna opnieuw in stap 4.", "Naar stap 1", 0];
   return eventProblems[events];
 }
-let repairStep = null;
+let repairStep = null, lastState = null;
 function render(state) {
+  lastState = state;
   const {cameras, bridge, version, update} = state;
   el("update").hidden = !update;
   el("update").textContent = update ? "Versie " + update + " is beschikbaar. Draai sh install.sh opnieuw op dit systeem om bij te werken. Je instellingen blijven staan." : "";
@@ -859,11 +907,29 @@ el("openSetup").onclick = async () => {
     showSetup();
   } catch (e) { message("notice", e.message, true); }
 };
+// Another language redraws what is on screen from what the page already knows. An open dialog closes, unless it
+// is busy saving.
+function switchLanguage(code) {
+  lang = code in languages ? code : "en";
+  try { localStorage.setItem("nestunifi-language", lang); } catch {}
+  translatePage();
+  if (el("modal").open && !el("cancel").disabled) el("modal").close();
+  if (!el("overview").hidden && lastState) render(lastState);
+  if (!el("setup").hidden && setupState) {
+    el("notify").replaceChildren();  // Built once otherwise, see renderNotify.
+    renderSetup();
+  }
+  if (!el("mix").hidden) showMix();
+}
+el("language").onchange = () => switchLanguage(el("language").value);
 async function start() {
   const back = new URLSearchParams(location.search), returning = location.pathname === "/oauth2callback";
   let note;
   // Take the one-time code out of the address bar and the history before anything else.
   if (returning) history.replaceState(null, "", "/");
+  await loadWords();
+  el("language").value = lang;
+  message("notice", t("overview.loading"));
   try {
     if (returning && back.get("code")) {
       message("notice", "Koppeling met Google afronden. Dit kan een minuut duren…");

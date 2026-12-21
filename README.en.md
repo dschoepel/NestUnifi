@@ -1,0 +1,100 @@
+# NestUnifi
+
+[Nederlands](README.md) · English
+
+NestUnifi brings Google Nest cameras, doorbells and Nest Hubs into UniFi Protect. Each camera appears on your
+network as an ONVIF camera with an address of its own, and you adopt it in Protect like any other camera.
+
+The admin page is available in English and Dutch. Choose the language at the top of the page; your browser
+remembers it.
+
+## What you need
+
+- A Linux system that's always on, with Docker Engine and Docker Compose v2. A NAS, a mini PC, or a Raspberry
+  Pi 4 or 5 with a 64-bit system will do (amd64 or arm64).
+- A **wired** network connection on the same network as UniFi Protect. It doesn't work over Wi-Fi, nor with
+  Docker Desktop on macOS or Windows.
+- Nest devices with permanent power in Google Home, under a regular Google account (not Workspace).
+- A one-time US$5 fee for Google Device Access. Google charges it itself, during setup.
+
+## Installing
+
+Download the two files into a folder of their own and run the script:
+
+```sh
+mkdir nestunifi && cd nestunifi
+curl -fsSLO https://raw.githubusercontent.com/rvbcrs/NestUnifi/main/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/rvbcrs/NestUnifi/main/install.sh
+sh install.sh
+```
+
+The script finds the network interface, downloads NestUnifi and starts it. At the end it shows the address of
+the admin page, for example `http://192.168.1.10:8780/`. Open that address in your browser. The page takes you
+through linking Google and adding your cameras in five steps.
+
+Prefer to do it by hand, or through your NAS's management screen? Create a `.env` file next to `compose.yaml`
+with the name of your wired interface, and start the project:
+
+```sh
+echo "NESTUNIFI_LAN_INTERFACE=eth0" > .env
+docker compose up -d
+```
+
+You'll find the interface name with `ip -4 route show default`, after the word `dev`.
+
+## Settings in `.env`
+
+| Name | Meaning | Default |
+| --- | --- | --- |
+| `NESTUNIFI_LAN_INTERFACE` | This system's wired network interface | filled in by `install.sh` |
+| `NESTUNIFI_PORT` | Port of the admin page | `8780` |
+| `NESTUNIFI_HOSTNAMES` | Host names you open the page with, separated by commas | empty: only by IP address |
+| `NESTUNIFI_IMAGE` | The image to start, for example a fixed version such as `ghcr.io/rvbcrs/nestunifi:2026.11.25` | `ghcr.io/rvbcrs/nestunifi:latest` |
+
+## Good to know
+
+- **No password on the admin page.** Anyone on your home network can open it, watch your cameras and change
+  settings. It refuses visitors from outside your network, so don't open the port in your router. To reach the
+  page from outside, put it behind a service that asks for a sign-in itself, such as Cloudflare Access, and add
+  that host name to `NESTUNIFI_HOSTNAMES`.
+- **Fixed addresses.** Each camera requests its own address from your router, and asks for the same one again
+  after a restart. Most routers hand it back, so Protect finds the cameras again. To be sure, reserve the
+  addresses in your router as well.
+- **This system itself can't reach the camera addresses.** That comes with this networking technique. Other
+  devices on your network, such as your UniFi recorder, can.
+- **Already using a macvlan network in Docker on the same interface** (for example for Pi-hole)? Docker allows
+  one per interface. In that case, replace the block under `lan:` at the bottom of `compose.yaml` with
+  `external: true` and `name: <name of your existing network>`. An ipvlan network won't work.
+- **Your data** is in the `private/` folder, including the link with Google. Include that folder in your backups
+  and share it with no one.
+- **Backing up and moving.** Under the gear icon on the admin page you download a backup of your settings and
+  the Google link. On a new system, restore it there before adding cameras. Turn NestUnifi off on the old system
+  first: both would use the same network addresses.
+- **Notifications.** Protect only knows about motion from these cameras. Under the gear icon, enter the address
+  of a webhook of your own, for example an automation in Home Assistant, and NestUnifi sends it a JSON message
+  when the doorbell rings, when a person is seen, or when something goes wrong: the Google link, the event
+  channel, or a camera that gives no video for five minutes. The message has the fields `title`, `message`,
+  `event`, `camera` and `time`. Choose the language of the messages there too; `event` and `camera` are the
+  same in every language, so automations can rely on them.
+- **Motion doesn't reach Protect?** Choose Send test motion for the camera. If that does show in the Protect
+  timeline, the problem is Google's event channel, and the admin page points to the step that fixes it.
+- **Combining cameras.** With Combine on the admin page you put two to four cameras side by side in one
+  picture, with their sound in one track. Watch it first, or add it as a camera: it gets its own address on your
+  network and you adopt it in Protect like any other camera. Combining costs processing power while someone is
+  watching or Protect is recording; on a Raspberry Pi that's noticeable. If a camera drops out, its tile stays
+  black until it's back.
+- **Pausing.** A paused camera no longer asks Google for video and disappears from your network until you
+  resume it. Its name, address and password are kept.
+- **Reporting a problem.** Under the gear icon you download a diagnostics file with the version, the state of
+  each component and the latest log lines. Passwords and keys aren't in it; your cameras' names and network
+  addresses are.
+- **Updating:** run `sh install.sh` again. It fetches the newest version; your settings stay. The admin page tells
+  you when a new version is out. For that, NestUnifi fetches the list of versions from `ghcr.io` once a day.
+
+## Building it yourself
+
+If you change the source code, build the image from this folder instead of downloading it:
+
+```sh
+docker compose -f compose.yaml -f compose.build.yaml up -d --build
+```

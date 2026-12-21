@@ -1,5 +1,7 @@
 # NestUnifi
 
+Nederlands · [English](README.en.md)
+
 NestUnifi zet Google Nest-camera's, -deurbellen en Nest Hubs in UniFi Protect. Elke camera verschijnt in je
 netwerk als een eigen ONVIF-camera met een eigen adres, die je in Protect adopteert zoals elke andere camera.
 

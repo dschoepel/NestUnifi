@@ -6,11 +6,15 @@ import os
 import re
 import socket
 import socketserver
+import sys
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlsplit
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves the script directory out
+from errors import failure
 
 ASSETS = Path(__file__).resolve().parent
 CONTROL = "/run/control/control.sock"
@@ -151,7 +155,7 @@ class Handler(BaseHTTPRequestHandler):
         if (self.headers.get("Origin") not in ("http://"+host, "https://"+host) or
                 self.headers.get("X-NestUnifi") != "1" or
                 self.headers.get_content_type() != "application/json"):
-            return self.reply(403, {"error": "Ongeldige herkomst."})
+            return self.reply(403, failure("Ongeldige herkomst."))
         try:
             size = int(self.headers.get("Content-Length", "0"))
             if not 0 < size <= (200 * 1024 if self.path == "/api/restore" else 4096):
@@ -173,9 +177,9 @@ class Handler(BaseHTTPRequestHandler):
                 with conn.makefile("rb") as incoming:
                     response = json.loads(incoming.readline(256*1024))
         except (ValueError, OSError):
-            return self.reply(503, {"error": "De beheerservice is niet bereikbaar. Vernieuw het overzicht."})
+            return self.reply(503, failure("De beheerservice is niet bereikbaar. Vernieuw het overzicht."))
         if not response["ok"]:
-            return self.reply(409, {"error": response["error"]})
+            return self.reply(409, failure(response["error"]))
         self.reply(200, response["result"])
 
 

@@ -10,8 +10,9 @@ HERE = Path(__file__).resolve().parent
 LOCALES = HERE / "locales"
 LANGUAGES = ("en", "nl")
 PLURALS = (".zero", ".one", ".two", ".few", ".many", ".other")
-# Keys the code builds instead of naming them, by prefix. Each one belongs to a documented family.
-DYNAMIC = ()
+# Keys the code builds instead of naming them, by prefix. Each one belongs to a documented family:
+# server error codes and Google setup steps, which test_errors checks against errors.py.
+DYNAMIC = ("error.", "googleStep.")
 PLACEHOLDER = re.compile(r"\{(\w+)\}")
 CALL = re.compile(r"""(?<![\w.$])t\(\s*["']([^"']+)["']""")
 ATTRIBUTE = re.compile(r"""data-i18n(?:-title|-aria-label)?=["']([^"']+)["']""")
@@ -51,8 +52,14 @@ def used(namespaces):
     """Every key the page names: in t() calls, in data-i18n attributes, and as a string in a namespace of the
     dictionaries."""
     code = script()
-    keys = set(CALL.findall(code)) | set(ATTRIBUTE.findall((HERE / "index.html").read_text(encoding="utf-8")))
+    keys = {key for key in CALL.findall(code) if key not in prefixes()}
+    keys |= set(ATTRIBUTE.findall((HERE / "index.html").read_text(encoding="utf-8")))
     return keys | {key for key in KEYLIKE.findall(code) if key.split(".")[0] in namespaces}
+
+
+def prefixes():
+    """The start of a key the script completes itself, as in t("error." + code)."""
+    return {key for key in CALL.findall(script()) if key.endswith(".")}
 
 
 class Dictionaries(unittest.TestCase):
@@ -89,6 +96,9 @@ class Dictionaries(unittest.TestCase):
     def test_every_word_the_page_asks_for_exists(self):
         families = {family(key) for key in self.words["en"]}
         self.assertEqual({key for key in used(self.namespaces()) if key not in families}, set())
+
+    def test_only_documented_key_families_are_completed_by_the_script(self):
+        self.assertEqual(prefixes() - set(DYNAMIC), set())
 
     def test_every_word_is_in_use(self):
         asked = used(self.namespaces())

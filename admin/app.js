@@ -65,8 +65,16 @@ function message(id, value = "", error = false) {
 async function api(action, data = {}) {
   const r = await fetch("/api/" + action, {method: "POST", headers: {"Content-Type": "application/json", "X-NestUnifi": "1"}, body: JSON.stringify(data)});
   const json = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(json.error || t("error.unreachable"));
+  if (!r.ok) throw new Error(serverError(json));
   return json;
+}
+// The server's message in the chosen language when it gave a known code (see errors.py), else as it came.
+function serverError({error, code, params = {}}) {
+  if (!error) return t("error.unreachable");
+  if (!code || !known("error." + code)) return error;
+  const filled = {...params};
+  if (filled.step) filled.step = t("googleStep." + filled.step);
+  return t("error." + code, filled);
 }
 function button(title, fn) {
   const b = make("button", title, "text-btn");

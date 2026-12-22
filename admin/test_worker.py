@@ -62,7 +62,7 @@ class CameraChanges(unittest.TestCase):
         self.assertEqual(publisher["permissions"], [{"action": "publish", "path": "cam-keuken-camera"},
                                                     {"action": "publish", "path": worker.SOUND}])
         self.assertEqual((mixer["user"], len(mixer["pass"])), (worker.MIXER, 48))
-        self.assertEqual(set(media["paths"]), {"cam-keuken-camera", worker.SOUND, worker.WATCHES})
+        self.assertEqual(set(media["paths"]), {"cam-keuken-camera", worker.SOUND, worker.WATCHES, worker.SOUNDINGS})
         self.assertFalse(worker.prepare(media, self.bridge))
 
     def test_watching_a_camera_brings_its_sound_when_it_has_any(self):
@@ -255,6 +255,96 @@ class CameraChanges(unittest.TestCase):
                 worker.dispatch({"action": "soundtest", "camera": name})
         worker.dispatch({"action": "remove", "id": cam["uuid"]})
         self.assertEqual((worker.read(worker.ONVIF), worker.read(worker.MEDIA)), (self.onvif, self.media))
+
+    def test_sound_for_a_recorder_is_switched_per_camera(self):
+        self.two_cameras()
+        bridge_written = worker.BRIDGE.stat().st_mtime_ns
+        devices = lambda: worker.read(worker.ONVIF)["devices"]
+        rights = lambda name: [r["path"] for u in worker.read(worker.MEDIA)["authInternalUsers"] if u["user"] == name
+                               for r in u["permissions"] if r["path"].endswith("cam-tuin")]
+        served = lambda: urlsplit(device_config(devices()[1])["devices"][0]["streams"][0]["rtsp"]).path
+        self.assertEqual((served(), rights("test")), ("/cam-tuin", ["cam-tuin"]))
+        self.assertEqual(worker.dispatch({"action": "sound", "id": "garden-id", "on": True}), {"name": "Tuin"})
+        # The recorder gets the path with sound. The configuration, and so everything else, keeps the camera's own.
+        self.assertEqual((served(), worker.stream_path(devices()[1])), ("/sound-cam-tuin", "cam-tuin"))
+        self.assertEqual(sorted(rights("test")), ["cam-tuin", "sound-cam-tuin"])
+        self.assertEqual(re.fullmatch(worker.SOUNDINGS[1:], "sound-cam-tuin")[1], "cam-tuin")
+        self.assertEqual(self.media["paths"][worker.SOUNDINGS]["runOnDemand"], "python3 -IB /app/sound.py run $MTX_PATH $G1")
+        self.assertEqual((devices()[0], worker.BRIDGE.stat().st_mtime_ns), (self.onvif["devices"][0], bridge_written))
+        named = dict(devices()[1], streams=[{"rtsp": "rtsp://cam-user:x@mediamtx:8554/cam-tuin", "audio": True}])
+        self.assertEqual(device_config(named)["devices"][0]["streams"][0]["rtsp"], "rtsp://cam-user:x@mediamtx:8554/sound-cam-tuin")
+        # A new password keeps the right to the sound.
+        with patch.object(worker, "confirm_reader", lambda *args: None):
+            worker.dispatch({"action": "password", "id": "garden-id", "password": "another-one-123"})
+        self.assertEqual(sorted(rights("test")), ["cam-tuin", "sound-cam-tuin"])
+        # A second time changes nothing, and off gives no sound to anyone.
+        written = worker.ONVIF.stat().st_mtime_ns
+        worker.dispatch({"action": "sound", "id": "garden-id", "on": True})
+        self.assertEqual(worker.ONVIF.stat().st_mtime_ns, written)
+        worker.dispatch({"action": "sound", "id": "garden-id", "on": False})
+        self.assertEqual((served(), rights("test"), "audio" in devices()[1]["streams"][0]), ("/cam-tuin", ["cam-tuin"], False))
+        # Removing a camera leaves no reader behind that only has the right to its sound.
+        worker.dispatch({"action": "sound", "id": "garden-id", "on": True})
+        worker.dispatch({"action": "remove", "id": "garden-id"})
+        self.assertFalse([u for u in worker.read(worker.MEDIA)["authInternalUsers"] if "cam-tuin" in json.dumps(u)
+                          and u["user"] == "test"])
+
+    def test_sound_switch_goes_back_when_the_camera_does_not_start_and_is_not_for_a_mix(self):
+        self.two_cameras()
+        self.media = worker.read(worker.MEDIA)
+        calls = []
+        def ready(cam=None):
+            calls.append(cam)
+            if len(calls) == 1:
+                raise worker.Problem("De virtuele camera kon niet starten.")
+        with patch.object(worker, "ready", ready), self.assertRaisesRegex(worker.Problem, "kon niet starten"):
+            worker.dispatch({"action": "sound", "id": "fixed-id", "on": True})
+        self.assertEqual((worker.read(worker.ONVIF), worker.read(worker.MEDIA)), (self.onvif, self.media))
+        self.assertFalse(worker.PENDING.exists())
+        worker.dispatch({"action": "soundtest", "camera": "tuin"})
+        mixed = worker.read(worker.ONVIF)["devices"][-1]
+        self.assertTrue(worker.stream_path(mixed).startswith("cam-mix-"))
+        self.assertEqual(device_config(mixed)["devices"][0]["streams"], mixed["streams"])
+        with self.assertRaisesRegex(worker.Problem, "bij de camera zelf"):
+            worker.dispatch({"action": "sound", "id": mixed["uuid"], "on": True})
+
+    def test_overview_tells_whether_recorders_get_sound(self):
+        self.two_cameras()
+        publishing = {"cam-keuken-camera", "cam-tuin", "cam-tuin-audio"}
+        describe = lambda path, username, password, timeout=6: 200 if path in publishing else 404
+        state = {"media": True, "bridge": True, "cameras": {}, "streams": {}}
+        def shown():
+            with patch.object(worker, "describe", describe), patch.multiple(worker, google_link=lambda: "ok", newer_version=lambda: None,
+                    link_expiry=lambda: None, read=lambda p: state if p == worker.STATE else json.loads(p.read_text())):
+                return {c["name"]: c["sound"] for c in worker.status()["cameras"]}
+        self.assertEqual(shown(), {"Keuken camera": "off", "Tuin": "off"})
+        for uid in ("fixed-id", "garden-id"):
+            worker.dispatch({"action": "sound", "id": uid, "on": True})
+        self.assertEqual(shown(), {"Keuken camera": "silent", "Tuin": "on"})
+        publishing.remove("cam-tuin")  # Without video there is nothing to say about the sound.
+        publishing.remove("cam-tuin-audio")
+        self.assertEqual(shown()["Tuin"], "on")
+        worker.dispatch({"action": "soundtest", "camera": "tuin"})
+        self.assertIsNone(shown()["Tuin (sound)"])
+
+    def test_backup_keeps_the_sound_switch(self):
+        self.two_cameras()
+        self.bridge["google"] = {}
+        for entry, cam in zip(self.bridge["cameras"], self.onvif["devices"]):
+            entry["onvif"]["mac"] = cam["mac"]
+        worker.BRIDGE.write_text(json.dumps(self.bridge))
+        worker.dispatch({"action": "sound", "id": "garden-id", "on": True})
+        files = {name: worker.read(path) for name, path in (("bridge/config.yaml", worker.BRIDGE), ("media/mediamtx.yml", worker.MEDIA),
+                                                            ("onvif/config.yaml", worker.ONVIF))}
+        _, media, onvif = worker.restored(files)
+        self.assertEqual((media["authInternalUsers"], onvif), (files["media/mediamtx.yml"]["authInternalUsers"], files["onvif/config.yaml"]))
+        self.assertEqual(media["paths"][worker.SOUNDINGS], worker.sounding_route())
+
+    def test_new_camera_does_not_copy_the_sound_switch(self):
+        worker.dispatch({"action": "sound", "id": "fixed-id", "on": True})
+        worker.dispatch(dict(self.req, action="add"))
+        old, new = worker.read(worker.ONVIF)["devices"]
+        self.assertEqual((old["streams"][0]["audio"], "audio" in new["streams"][0]), (True, False))
 
     def test_camera_server_config_uses_onvif_fields(self):
         cam = dict(self.onvif["devices"][0], kind="DISPLAY", display_name="Woonkamer",

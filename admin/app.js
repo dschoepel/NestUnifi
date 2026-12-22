@@ -402,12 +402,15 @@ function settings(cam) {
     : cam.motion.viewers ? t("settings.recorderVideo")
     : cam.motion.listeners ? t("settings.recorderMotion")
     : t("settings.recorderNone")));
+  if (!cam.paused && cam.sound === "on") el("fields").append(make("p", t("settings.soundOn")));
+  if (!cam.paused && cam.sound === "silent") el("fields").append(make("p", t("settings.soundSilent")));
   // Without Pub/Sub events the camera reports no motion at all.
   if (cam.motion) el("fields").append(make("p", cam.motion.active ? t("settings.motionNow")
     : cam.motion.last ? t("settings.motionLast", {time: when(cam.motion.last)})
     : t("settings.motionNone")));
   for (const [title, symbol, action] of [["action.rename", "pencil-simple", rename], ["action.password", "key", rotate],
       ...(cam.paused ? [["action.resume", "play", pause]] : [["action.test", "waveform", test],
+        ...(cam.sound ? [["action.sound", "speaker-high", protectSound]] : []),
         ...(cam.motion ? [["action.motionTest", "broadcast", motionTest]] : []), ["action.pause", "pause", pause]]),
       ["action.remove", "x", removeCamera]]) {
     const btn = button(t(title), () => action(cam));
@@ -459,6 +462,15 @@ function pause(cam) {
   if (cam.parts) el("fields").append(make("p", cam.paused ? t("pause.mixResume") : t("pause.mixPause")));
   else el("fields").append(make("p", cam.paused ? t("pause.resume") : t("pause.pause")), make("p", t("pause.bridgeRestart")));
   onSubmit(cam.paused ? t("action.resume") : t("action.pause"), () => api("pause", {id: cam.id, paused: !cam.paused}));
+}
+// Sound for UniFi Protect, per camera. Protect may only notice it when it adopts the camera, so that is told first.
+function protectSound(cam) {
+  const on = cam.sound !== "off";
+  modal(t("action.sound"));
+  el("fields").append(make("strong", cam.name), make("p", on ? t("sound.isOn") : t("sound.isOff")));
+  if (!on) el("fields").append(make("p", t("sound.protect")), make("p", t("sound.adopt")));
+  el("fields").append(make("p", t("sound.restart")));
+  onSubmit(on ? t("sound.turnOff") : t("sound.turnOn"), () => api("sound", {id: cam.id, on: !on}));
 }
 function removeCamera(cam) {
   modal(t("remove.title"));

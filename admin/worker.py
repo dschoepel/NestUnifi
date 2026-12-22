@@ -70,6 +70,10 @@ SOUND = "~^cam-[a-z0-9-]+-audio$"
 # The same camera with its sound as AAC, for the page and for cast devices. It exists only while someone watches.
 WATCH = "watch-"
 WATCHES = "~^watch-(cam-[a-z0-9-]+)$"
+# And with its sound as a recorder accepts it, for a camera whose sound is switched on. The camera's virtual camera
+# gives this path instead of the plain one: see device_config in runtime.py.
+SOUNDS = "sound-"
+SOUNDINGS = "~^sound-(cam-[a-z0-9-]+)$"
 MIX = "mix"  # The path of a mix that is being tried out.
 MIXES = "~^cam-mix-[0-9a-f]{16}$"  # The paths of the mixes that are cameras of their own.
 MIXER = mixer.USER  # The media server user that reads the cameras and publishes a mix.
@@ -166,20 +170,26 @@ def password_input(value):
     return value
 
 
+def sound_switched(cam):
+    """Whether this camera itself gives recorders sound."""
+    return "mix" not in cam and cam["streams"][0].get("audio") is True
+
+
 def set_reader(cam, media, password, adding=False):
     path = stream_path(cam)
     username = cam["auth"]["username"]
     users = media["authInternalUsers"]
-    read_rule = {"action": "read", "path": path}
+    read_rule, sound_rule = {"action": "read", "path": path}, {"action": "read", "path": SOUNDS + path}
     if not adding:
         owners = [u for u in users if read_rule in u["permissions"]]
         if len(owners) != 1 or owners[0].get("user") != username:
             raise Problem("De toegangsrechten van dit streampad zijn niet eenduidig.")
         old = owners[0]
-        old["permissions"].remove(read_rule)
+        old["permissions"] = [rule for rule in old["permissions"] if rule not in (read_rule, sound_rule)]
         if not old["permissions"]:
             users.remove(old)
-    users.append({"user": username, "pass": password, "permissions": [read_rule]})
+    users.append({"user": username, "pass": password,
+                  "permissions": [read_rule] + ([sound_rule] if sound_switched(cam) else [])})
     cam["auth"] = dict(cam["auth"], password=password)
     st = cam["streams"][0]
     uri = urlsplit(st["rtsp"])
@@ -339,6 +349,16 @@ def status():
     state = read(STATE)
     bridge = read(BRIDGE)
     motion_ips, video = motion_addresses(bridge), sessions(state)
+    mixer_password = next((u["pass"] for u in read(MEDIA)["authInternalUsers"] if u.get("user") == MIXER), None)
+    def sound(cam, live):
+        """Whether recorders get this camera's sound: "off", "on", or "silent" while the camera itself gives none."""
+        if not sound_switched(cam):
+            return "off"
+        try:
+            silent = live and mixer_password and describe(stream_path(cam) + mixer.SOUND, MIXER, mixer_password, timeout=1) == 404
+        except (OSError, ValueError, IndexError):
+            silent = False
+        return "silent" if silent else "on"
     def summary(cam):
         current = state["cameras"].get(cam["uuid"], {})
         addr = current.get("ip", "")
@@ -353,6 +373,7 @@ def status():
                 "username": cam["auth"]["username"], "kind": cam.get("kind", kind_from_name(cam["name"])),
                 "model": cam["info"]["model"], "live": live,
                 "parts": [display(c) for c in onvif["devices"] if c["uuid"] in cam["mix"]] if "mix" in cam else None,
+                "sound": None if "mix" in cam else sound(cam, live),
                 "since": seen.get("since") if live else None, "drops": seen.get("drops", 0),
                 "width": profile["width"], "height": profile["height"], "motion": motion(private),
                 # The web process fetches the still from the camera's private listener, which it finds by this number.
@@ -435,6 +456,11 @@ def watch_route():
             "runOnDemandStartTimeout": "15s", "runOnDemandCloseAfter": "10s"}
 
 
+def sounding_route():
+    """The same for recorders: one route for every camera whose sound is switched on."""
+    return sound_route("$MTX_PATH", "$G1")
+
+
 def with_sound(cam):
     """Whether this is a camera of its own that shows one other camera, with sound. See sound.py."""
     return "mix" in cam and cam["streams"][0].get("audio") is True
@@ -506,6 +532,7 @@ def add_configs(bridge, onvif, media, dev, label, password):
             raise Problem("De oorspronkelijke videoconfiguratie kon niet worden herkend.")
         info, auth = source["info"], source["auth"]
         profile = dict(source["streams"][0], rtsp=template._replace(path="/"+path).geturl())
+        profile.pop("audio", None)  # Sound is switched on per camera.
         route = copy.deepcopy(paths[old_path])
     else:
         # The first camera has no sibling to copy. It publishes as the media user in the bridge's own URL.
@@ -550,13 +577,14 @@ def bridge_entry(bridge, cam):
 def remove_configs(bridge, onvif, media, cam):
     """Take one camera out of all three files. A reader left without streams goes too; publishers stay for the next camera."""
     path = stream_path(cam)
+    own = (path, SOUNDS + path)
     if "mix" not in cam:
         bridge["cameras"].remove(bridge_entry(bridge, cam))
     onvif["devices"].remove(cam)
     media["paths"].pop(path, None)
     for user in list(media["authInternalUsers"]):
         reader = {"action": "read", "path": path} in user["permissions"]
-        user["permissions"] = [rule for rule in user["permissions"] if rule.get("path") != path]
+        user["permissions"] = [rule for rule in user["permissions"] if rule.get("path") not in own]
         if reader and not user["permissions"]:
             media["authInternalUsers"].remove(user)
 
@@ -616,6 +644,20 @@ def change(action, req, live=None):
         if (st["width"], st["height"]) == (live["width"], live["height"]):
             return {"name": label}
         st.update(width=live["width"], height=live["height"])
+    elif action == "sound":
+        # The camera keeps its own path, so a recorder that already has it goes on without sound.
+        cam, on = camera(onvif, req.get("id")), req.get("on") is True
+        if "mix" in cam:
+            raise Problem("Geluid voor Protect zet je aan bij de camera zelf.")
+        label = display(cam)
+        if sound_switched(cam) == on:
+            return {"name": label}
+        media = read(MEDIA)
+        before[str(MEDIA)] = copy.deepcopy(media)
+        cam["streams"][0].pop("audio", None)
+        if on:
+            cam["streams"][0]["audio"] = True
+        set_reader(cam, media, cam["auth"]["password"])  # The same password, with or without the right to the sound.
     elif action == "rename":
         cam = camera(onvif, req.get("id"))
         if display(cam) == label:
@@ -755,6 +797,7 @@ def prepare(media, bridge):
     before = copy.deepcopy(media)
     media["paths"].setdefault(SOUND, {})
     media["paths"][WATCHES] = watch_route()
+    media["paths"][SOUNDINGS] = sounding_route()
     publisher = urlsplit(bridge["media"]["rtsp_base_url"]).username
     rule = {"action": "publish", "path": SOUND}
     users = media["authInternalUsers"]
@@ -764,7 +807,8 @@ def prepare(media, bridge):
             user["permissions"].append(rule)
     rights = [{"action": "read", "path": "~^cam-[a-z0-9-]+$"}, {"action": "read", "path": MIX},
               {"action": "publish", "path": MIX}, {"action": "publish", "path": MIXES},
-              {"action": "read", "path": WATCHES}, {"action": "publish", "path": WATCHES}]
+              {"action": "read", "path": WATCHES}, {"action": "publish", "path": WATCHES},
+              {"action": "publish", "path": SOUNDINGS}]
     found = next((user for user in users if user.get("user") == MIXER), None)
     if found is None:
         users.append({"user": MIXER, "pass": secrets.token_hex(24), "permissions": rights})
@@ -1224,7 +1268,7 @@ def restored(files):
                        and re.fullmatch(r"127\.0\.0\.\d{1,3}", c["onvif"]["ip"]) for c in cameras)
             or not all(text(u["user"], u["pass"], *u.get("ips", [])) and all(r["action"] in ("read", "publish") and text(r["path"])
                                                          for r in u["permissions"]) for u in users)
-            or not all(path in (SOUND, WATCHES, MIX) or re.fullmatch(r"cam-[a-z0-9-]+", path) for path in paths)
+            or not all(path in (SOUND, WATCHES, SOUNDINGS, MIX) or re.fullmatch(r"cam-[a-z0-9-]+", path) for path in paths)
             # The mixer's password becomes part of a command line.
             or not all(re.fullmatch(r"[0-9a-f]{48}", u["pass"]) for u in users if u["user"] == MIXER)
             or not all(c.get("paused", True) is True for c in devices)
@@ -1294,7 +1338,7 @@ def dispatch(req):
         return view(req)
     if action in ("castlist", "cast", "caststop"):
         return casting(action, req)
-    if action in ("add", "mixadd", "soundtest", "rename", "profile", "password", "remove", "pause"):
+    if action in ("add", "mixadd", "soundtest", "rename", "profile", "password", "sound", "remove", "pause"):
         return change(action, req)
     if action == "diagnose":
         return diagnose()

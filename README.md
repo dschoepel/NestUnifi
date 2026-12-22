@@ -112,6 +112,9 @@ De naam van de interface vind je met `ip -4 route show default`, achter het woor
 - **Geluid.** Bij Bekijken op de beheerpagina, en op een tv waarnaar je cast, hoor je ook het geluid van de camera,
   als die geluid geeft. Op de pagina begint het gedempt: klik op de luidspreker. NestUnifi zet het geluid alleen om
   zolang er iemand kijkt.
+- **Geluid in Protect.** Staat bij elke camera uit tot je het aanzet: het tandwiel van de camera, dan Geluid in
+  Protect. Zet in Protect de Stream Compatibility Mode van de camera op Improved en zet Enable Audio aan. Nog geen
+  geluid? Verwijder de camera dan in Protect en adopteer haar opnieuw; bewaar eerst de opnamen die je wilt houden.
 - **Camera's samenvoegen.** Met Samenvoegen op de beheerpagina zet je twee tot vier camera's naast elkaar in één
   beeld, met hun geluid in één spoor. Bekijk het eerst, of voeg het toe als camera: het krijgt een eigen adres in
   je netwerk en je adopteert het in Protect zoals elke andere camera. Het samenvoegen kost rekenkracht zolang

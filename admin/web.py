@@ -24,7 +24,7 @@ MEDIA = "http://127.0.0.1:8888/"
 MEDIA_KEY = os.environ.get("NESTUNIFI_HLS_KEY", "")
 # Host names the owner reaches this page by, for example behind an own reverse proxy.
 NAMES = {name.strip().lower() for name in os.environ.get("NESTUNIFI_HOSTNAMES", "").split(",") if name.strip()}
-ACTIONS = {"list", "discover", "test", "rename", "add", "profile", "password", "remove", "pause", "view", "motiontest", "mix", "mixadd",
+ACTIONS = {"list", "discover", "test", "rename", "add", "profile", "password", "sound", "remove", "pause", "view", "motiontest", "mix", "mixadd",
            "castlist", "cast", "caststop", "setup", "client", "project", "consent", "code", "backup", "restore", "notify", "notifytest", "diagnose"}
 # What a visitor can do without having signed in. See access.py.
 OPEN = {"access", "claim", "login", "logout"}

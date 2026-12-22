@@ -53,6 +53,7 @@ PATTERNS = [(code, re.compile(pattern, re.S)) for code, pattern in [
     ("partOfMix", r"(?P<name>.+) is deel van het samengestelde beeld (?P<mix>.+)\. Verwijder dat eerst\."),
     ("mixNotStarted", r"Het samenvoegen is niet gestart\. Download de diagnose onder het tandwiel om te zien waarom\."),
     ("mixViewNotStarted", r"Het samengestelde beeld is niet gestart\. Geeft minstens één van zijn camera's beeld\?"),
+    ("soundOwnCamera", r"Geluid voor Protect zet je aan bij de camera zelf\."),
     # Casting.
     ("castNeedsOnline", r"Casten kan zodra een camera online is\."),
     ("castSearchFailed", r"Zoeken naar cast-apparaten is mislukt\."),

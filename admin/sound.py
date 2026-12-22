@@ -34,6 +34,7 @@ LENGTH = PIECE / 8000
 SILENCE = b"\xd5" * PIECE  # Zero in A-law.
 READY = 5 * PIECE  # Sound waits until there is this much, so a late packet leaves no hole.
 LATE = 15 * PIECE  # More than this and the sound would run behind the picture.
+ALIVE = 10  # Seconds between signs of life: the media server drops a viewer it has not heard from for a minute.
 
 
 class Broken(Exception):
@@ -178,9 +179,13 @@ class Sound:
 def relay(camera, target, sound):
     """Pass the packets on until the camera or the media server ends the connection."""
     source, serial, count, began = secrets.randbits(32), secrets.randbits(16), 0, None
+    report, reported = b"$\1\0\x08" + struct.pack(">BBHI", 0x80, 201, 1, source), time.monotonic()
     while True:
         now = time.monotonic()
         sound.keep_going(now)
+        if now - reported >= ALIVE:  # An empty receiver report, which asks for no answer.
+            camera.sock.sendall(report)
+            reported = now
         for _, packet in ((c, p) for c, p in camera.packets() if c == 0):
             target.sock.sendall(b"$\0" + len(packet).to_bytes(2, "big") + packet)
             began = began or now  # Picture and sound start together: the media server times each by its first packet.

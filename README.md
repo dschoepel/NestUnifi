@@ -109,6 +109,9 @@ De naam van de interface vind je met `ip -4 route show default`, achter het woor
   `message`, `event`, `camera` en `time`. Kies daar ook de taal van de meldingen (zie [Talen](#talen)).
 - **Komt beweging niet aan in Protect?** Kies bij de camera voor Testbeweging sturen. Staat die wel in de tijdlijn
   van Protect, dan ligt het aan het meldingskanaal van Google en wijst de beheerpagina de stap aan die het herstelt.
+- **Geluid.** Bij Bekijken op de beheerpagina, en op een tv waarnaar je cast, hoor je ook het geluid van de camera,
+  als die geluid geeft. Op de pagina begint het gedempt: klik op de luidspreker. NestUnifi zet het geluid alleen om
+  zolang er iemand kijkt.
 - **Camera's samenvoegen.** Met Samenvoegen op de beheerpagina zet je twee tot vier camera's naast elkaar in één
   beeld, met hun geluid in één spoor. Bekijk het eerst, of voeg het toe als camera: het krijgt een eigen adres in
   je netwerk en je adopteert het in Protect zoals elke andere camera. Het samenvoegen kost rekenkracht zolang

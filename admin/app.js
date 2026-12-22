@@ -151,7 +151,7 @@ function renderDevices() {
       // The camera's latest image. A camera without one gets the empty frame, so every card is as tall.
       // A mix shows the images of its cameras, in the places they have in its picture.
       const frame = make("div", undefined, "still"), parts = cam.parts ? cam.parts.map(name => devices.find(c => c.name === name)) : [cam];
-      if (cam.parts) frame.classList.add("tiles");
+      if (parts.length > 1) frame.classList.add("tiles");
       for (const part of cam.live ? parts : []) {
         const still = make("img");
         still.alt = "";
@@ -329,7 +329,8 @@ async function watch(cam, reconnect = true) {
   const media = make("video");
   video = media;
   media.controls = media.autoplay = media.playsInline = true;
-  const sound = cam.trial || cam.parts;  // A mix carries the sound of its cameras.
+  // A mix is watched for its sound too. A single camera starts silent, with its sound one click away.
+  const sound = cam.trial || cam.parts?.length > 1;
   media.muted = !sound;
   media.setAttribute("aria-label", t("card.watchLabel", {name: cam.name}));
   const retry = button(t("watch.retry"), () => watch(cam));

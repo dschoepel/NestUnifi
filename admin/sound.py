@@ -1,11 +1,12 @@
-"""Put a sound track that a recorder accepts beside a camera's video.
+"""Put a sound track beside a camera's video: one that a recorder accepts, or one that a browser plays.
 
 The media server runs this while someone reads such a path:
-    sound.py run <path to publish> <path of the camera>
+    sound.py run <path to publish> <path of the camera>    with G.711, for a recorder
+    sound.py watch <path to publish> <path of the camera>  with AAC, for the admin page and cast devices
 Someone on this system makes a test camera with sound, beside the camera itself, with:
     docker exec nestunifi python3 -IB /app/sound.py test "<name of the camera>"
 
-The video packets pass through as they are. The sound becomes G.711, and there is always sound: silence takes its
+The video packets pass through as they are. The sound is converted, and there is always sound: silence takes its
 place while the camera gives none. So ffmpeg, which only decodes the sound, can stop, hang or start over without the
 video or the recorder noticing.
 """
@@ -21,6 +22,7 @@ import struct
 import subprocess
 import sys
 import time
+from collections import namedtuple
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves the script directory out
@@ -29,16 +31,44 @@ from errors import identify
 
 SERVER = ("127.0.0.1", 8554)
 CONTROL = "/run/control/control.sock"
-PIECE = 160  # Bytes in a packet of G.711: 20 ms at 8000 samples a second.
-LENGTH = PIECE / 8000
-SILENCE = b"\xd5" * PIECE  # Zero in A-law.
-READY = 5 * PIECE  # Sound waits until there is this much, so a late packet leaves no hole.
-LATE = 15 * PIECE  # More than this and the sound would run behind the picture.
+READY = 5  # Sound waits until there are this many pieces, so a late packet leaves no hole.
+LATE = 15  # More than this and the sound would run behind the picture.
 ALIVE = 10  # Seconds between signs of life: the media server drops a viewer it has not heard from for a minute.
 
 
 class Broken(Exception):
     pass
+
+
+def bites(data):
+    """Whole pieces of G.711, and what is left."""
+    end = len(data) - len(data) % 160
+    return [data[at:at + 160] for at in range(0, end, 160)], data[end:]
+
+
+def frames(data):
+    """Whole frames of AAC without the header each has in a file, and what is left."""
+    found = []
+    while len(data) >= 7:
+        size = (data[3] & 3) << 11 | data[4] << 3 | data[5] >> 5
+        if data[0] != 0xff or size <= 7:
+            raise Broken("no AAC")
+        if len(data) < size:
+            break
+        found.append(data[7:size])
+        data = data[size:]
+    return found, data
+
+
+# One piece of sound is one packet: `samples` at `rate` a second. `marks` tells whether every packet has the marker
+# and `head` gives what comes before a piece in its packet.
+Format = namedtuple("Format", "kind rate samples lines options split silence marks head")
+RECORDER = Format(8, 8000, 160, ["a=rtpmap:8 PCMA/8000"], ["-c:a", "pcm_alaw", "-f", "alaw"], bites, b"\xd5" * 160,
+                  False, lambda piece: b"")
+BROWSER = Format(97, 48000, 1024, ["a=rtpmap:97 mpeg4-generic/48000/1", "a=fmtp:97 streamtype=5;profile-level-id=1;"
+                                   "mode=AAC-hbr;sizelength=13;indexlength=3;indexdeltalength=3;config=1188"],
+                 ["-c:a", "aac", "-b:a", "64k", "-f", "adts"], frames, b"\x01\x18\x20\x07",
+                 True, lambda piece: struct.pack(">HH", 16, len(piece) << 3))
 
 
 class Connection:
@@ -109,11 +139,11 @@ def open_camera(path, password):
     return conn, lines
 
 
-def open_target(path, password, video):
+def open_target(path, password, video, form):
     """Publish the video on channel 0 and the sound on channel 2."""
     conn = Connection(path, mixer.USER, password)
     sdp = "\r\n".join(["v=0", "o=- 0 0 IN IP4 127.0.0.1", "s=NestUnifi", "c=IN IP4 0.0.0.0", "t=0 0", *video,
-                       "a=control:trackID=0", "m=audio 0 RTP/AVP 8", "a=rtpmap:8 PCMA/8000", "a=control:trackID=1", ""])
+                       "a=control:trackID=0", "m=audio 0 RTP/AVP %d" % form.kind, *form.lines, "a=control:trackID=1", ""])
     conn.ask("ANNOUNCE", body=sdp)
     for track in (0, 1):
         conn.ask("SETUP", "%s/trackID=%d" % (conn.url, track),
@@ -123,9 +153,9 @@ def open_target(path, password, video):
 
 
 class Sound:
-    """The camera's sound as G.711, from an ffmpeg that is started again whenever it stops."""
-    def __init__(self, source):
-        self.source, self.process, self.data, self.playing = source, None, b"", False
+    """The camera's sound in pieces, from an ffmpeg that is started again whenever it stops."""
+    def __init__(self, source, form):
+        self.source, self.form, self.process, self.data, self.pieces, self.playing = source, form, None, b"", [], False
         self.again, self.pause, self.begun, self.heard = 0.0, 2, 0.0, None
 
     def keep_going(self, now):
@@ -133,14 +163,15 @@ class Sound:
             self.process = subprocess.Popen(
                 ["ffmpeg", "-nostdin", "-loglevel", "quiet", "-fflags", "nobuffer", "-flags", "low_delay",
                  "-rtsp_transport", "tcp", "-timeout", "5000000", "-analyzeduration", "0", "-i", self.source, "-vn",
-                 "-c:a", "pcm_alaw", "-ar", "8000", "-ac", "1", "-f", "alaw", "-flush_packets", "1", "pipe:1"],
+                 "-ar", str(self.form.rate), "-ac", "1", *self.form.options, "-flush_packets", "1", "pipe:1"],
                 stdout=subprocess.PIPE)
-            self.begun = now
+            self.begun, self.data = now, b""
 
     def read(self, now):
         data = os.read(self.process.stdout.fileno(), 65536)
         if data:
-            self.data += data
+            whole, self.data = self.form.split(self.data + data)
+            self.pieces += whole
             self.tell(True)
             return
         self.process.stdout.close()
@@ -157,18 +188,17 @@ class Sound:
                   file=sys.stderr, flush=True)
 
     def piece(self):
-        """The next 20 ms."""
-        if len(self.data) > LATE:
-            self.data = self.data[-READY:]
-        if not self.playing and len(self.data) >= READY:
+        """The next piece, or a silent one."""
+        if len(self.pieces) > LATE:
+            self.pieces = self.pieces[-READY:]
+        if not self.playing and len(self.pieces) >= READY:
             self.playing = True
-        if self.playing and len(self.data) >= PIECE:
-            piece, self.data = self.data[:PIECE], self.data[PIECE:]
-            return piece
+        if self.playing and self.pieces:
+            return self.pieces.pop(0)
         self.playing = False
         if self.process is None:
             self.tell(False)
-        return SILENCE
+        return self.form.silence
 
     def stop(self):
         if self.process:
@@ -179,6 +209,8 @@ class Sound:
 def relay(camera, target, sound):
     """Pass the packets on until the camera or the media server ends the connection."""
     source, serial, count, began = secrets.randbits(32), secrets.randbits(16), 0, None
+    form = sound.form
+    length = form.samples / form.rate
     report, reported = b"$\1\0\x08" + struct.pack(">BBHI", 0x80, 201, 1, source), time.monotonic()
     while True:
         now = time.monotonic()
@@ -189,13 +221,15 @@ def relay(camera, target, sound):
         for _, packet in ((c, p) for c, p in camera.packets() if c == 0):
             target.sock.sendall(b"$\0" + len(packet).to_bytes(2, "big") + packet)
             began = began or now  # Picture and sound start together: the media server times each by its first packet.
-        while began and began + count * LENGTH <= now:
-            header = struct.pack(">BBHII", 0x80, 8 if count else 0x88, (serial + count) & 0xffff, count * PIECE & 0xffffffff, source)
-            packet = header + sound.piece()
+        while began and began + count * length <= now:
+            mark = 0x80 if form.marks or not count else 0
+            piece = sound.piece()
+            packet = struct.pack(">BBHII", 0x80, form.kind | mark, (serial + count) & 0xffff,
+                                 count * form.samples & 0xffffffff, source) + form.head(piece) + piece
             target.sock.sendall(b"$\2" + len(packet).to_bytes(2, "big") + packet)
             count += 1
         ready = [camera.sock, target.sock] + ([sound.process.stdout] if sound.process else [])
-        wait = max(0, began + count * LENGTH - time.monotonic()) if began else 1
+        wait = max(0, began + count * length - time.monotonic()) if began else 1
         for item in select.select(ready, [], [], wait)[0]:
             if item is camera.sock:
                 camera.more()
@@ -206,15 +240,15 @@ def relay(camera, target, sound):
                 sound.read(time.monotonic())
 
 
-def run(target, camera):
+def run(target, camera, form):
     with open(mixer.MEDIA) as f:
         password = next(user["pass"] for user in json.load(f)["authInternalUsers"] if user.get("user") == mixer.USER)
     for number in (signal.SIGINT, signal.SIGTERM):
         signal.signal(number, lambda *_: sys.exit(0))
-    sound = Sound(mixer.SOURCE % (mixer.USER, password) + camera + mixer.SOUND)
+    sound = Sound(mixer.SOURCE % (mixer.USER, password) + camera + mixer.SOUND, form)
     try:
         video, lines = open_camera(camera, password)
-        relay(video, open_target(target, password, lines), sound)
+        relay(video, open_target(target, password, lines, form), sound)
     except (OSError, Broken) as exc:
         print("NestUnifi: video of %s with sound ended: %s" % (camera, exc), file=sys.stderr, flush=True)
         return 1
@@ -241,8 +275,8 @@ def test(name):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 4 and sys.argv[1] == "run":
-        sys.exit(run(*sys.argv[2:]))
+    if len(sys.argv) == 4 and sys.argv[1] in ("run", "watch"):
+        sys.exit(run(*sys.argv[2:], RECORDER if sys.argv[1] == "run" else BROWSER))
     if len(sys.argv) != 3 or sys.argv[1] != "test":
         raise SystemExit('Usage: docker exec nestunifi python3 -IB /app/sound.py test "<name of the camera>"')
     test(sys.argv[2])

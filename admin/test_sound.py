@@ -17,11 +17,14 @@ class Deaf:
     """A camera that never gives sound."""
     process = None
 
+    def __init__(self, form):
+        self.form = form
+
     def keep_going(self, now):
         pass
 
     def piece(self):
-        return sound.SILENCE
+        return self.form.silence
 
 
 def packets(conn):
@@ -50,6 +53,11 @@ class Relay(unittest.TestCase):
             sound.video_part("v=0\r\nm=audio 0 RTP/AVP 111\r\n")
 
     def test_video_passes_unchanged_beside_a_steady_sound_track(self):
+        for form in (sound.RECORDER, sound.BROWSER):
+            with self.subTest(form.kind):
+                self.steady(form)
+
+    def steady(self, form):
         ends = [socket.socketpair() for _ in range(2)]
         for pair in ends:
             for end in pair:
@@ -75,17 +83,17 @@ class Relay(unittest.TestCase):
         ends[0][1].settimeout(5)
         threading.Thread(target=play).start()
         with patch.object(sound, "ALIVE", 0.05), self.assertRaises(sound.Broken):
-            sound.relay(*conns, Deaf())
+            sound.relay(*conns, Deaf(form))
         ends[1][0].close()
         reader.join(5)
         self.assertEqual([p for c, p in got if c == 0], [bytes([n]) * 1000 for n in range(10)])
         heard = [p for c, p in got if c == 2]
-        self.assertTrue(8 <= len(heard) <= 25, len(heard))  # 50 a second.
+        self.assertTrue(8 <= len(heard) <= 25, len(heard))  # About 50 a second.
         first = heard[0]
-        self.assertEqual(first[:2], b"\x80\x88")
+        self.assertEqual(first[:2], bytes([0x80, 0x80 | form.kind]))
         for n, packet in enumerate(heard):
-            self.assertEqual(packet[12:], sound.SILENCE)
-            self.assertEqual(int.from_bytes(packet[4:8], "big"), n * sound.PIECE)
+            self.assertEqual(packet[12:], form.head(form.silence) + form.silence)
+            self.assertEqual(int.from_bytes(packet[4:8], "big"), n * form.samples)
             self.assertEqual(int.from_bytes(packet[2:4], "big"), (int.from_bytes(first[2:4], "big") + n) & 0xffff)
         self.assertEqual({c for c, _ in got}, {0, 2})
         # The camera side hears from the relay now and then: without that the media server hangs up after a minute.
@@ -97,20 +105,30 @@ class Relay(unittest.TestCase):
 
 class Pieces(unittest.TestCase):
     def setUp(self):
-        self.sound = sound.Sound("rtsp://u:secret@127.0.0.1:8554/cam-a-audio")
+        self.sound = sound.Sound("rtsp://u:secret@127.0.0.1:8554/cam-a-audio", sound.RECORDER)
 
     def test_sound_waits_for_a_reserve_and_catches_up_when_late(self):
         s = self.sound
-        s.process = object()
-        s.data = b"a" * (sound.READY - 1)
-        self.assertEqual(s.piece(), sound.SILENCE)
-        s.data += b"a"
-        self.assertEqual([s.piece() for _ in range(5)], [b"a" * sound.PIECE] * 5)
-        self.assertEqual(s.piece(), sound.SILENCE)
-        s.data = b"b" * sound.PIECE
-        self.assertEqual(s.piece(), sound.SILENCE)  # It ran dry, so it builds a reserve again.
-        s.data = b"o" * 10000 + b"n" * sound.READY
-        self.assertEqual(s.piece(), b"n" * sound.PIECE)
+        s.process, silence = object(), sound.RECORDER.silence
+        s.pieces = [b"a"] * (sound.READY - 1)
+        self.assertEqual(s.piece(), silence)
+        s.pieces.append(b"a")
+        self.assertEqual([s.piece() for _ in range(5)], [b"a"] * 5)
+        self.assertEqual(s.piece(), silence)
+        s.pieces = [b"b"]
+        self.assertEqual(s.piece(), silence)  # It ran dry, so it builds a reserve again.
+        s.pieces = [b"o"] * 60 + [b"n"] * sound.READY
+        self.assertEqual(s.piece(), b"n")
+
+    def test_what_ffmpeg_gives_is_cut_into_whole_pieces(self):
+        whole, rest = sound.RECORDER.split(b"a" * 160 + b"b" * 160 + b"c")
+        self.assertEqual((whole, rest), ([b"a" * 160, b"b" * 160], b"c"))
+        frame = bytes.fromhex("fff14c40017ffc01182007")  # Silence, as ffmpeg writes it to a file.
+        whole, rest = sound.BROWSER.split(frame * 2 + frame[:9])
+        self.assertEqual((whole, rest), ([sound.BROWSER.silence] * 2, frame[:9]))
+        self.assertEqual(sound.BROWSER.head(whole[0]), b"\0\x10\0\x20")  # One frame of four bytes.
+        with self.assertRaises(sound.Broken):
+            sound.BROWSER.split(b"no sound at all")
 
     def test_a_camera_without_sound_is_asked_ever_less_often(self):
         class Ended:

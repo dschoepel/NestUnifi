@@ -67,6 +67,9 @@ HOLD = 300  # A problem is reported once it has lasted this many seconds.
 # The bridge publishes every camera's sound on a path of its own, beside the video. A recorder reads the camera's
 # path and never meets the sound: UniFi Protect does not accept Opus.
 SOUND = "~^cam-[a-z0-9-]+-audio$"
+# The same camera with its sound as AAC, for the page and for cast devices. It exists only while someone watches.
+WATCH = "watch-"
+WATCHES = "~^watch-(cam-[a-z0-9-]+)$"
 MIX = "mix"  # The path of a mix that is being tried out.
 MIXES = "~^cam-mix-[0-9a-f]{16}$"  # The paths of the mixes that are cameras of their own.
 MIXER = mixer.USER  # The media server user that reads the cameras and publishes a mix.
@@ -426,6 +429,12 @@ def sound_route(target, source):
             "runOnDemandStartTimeout": "20s", "runOnDemandCloseAfter": "1s"}
 
 
+def watch_route():
+    """One route for every camera: the media server fills in $MTX_PATH, and $G1 with what WATCHES has in brackets."""
+    return {"runOnDemand": "python3 -IB /app/sound.py watch $MTX_PATH $G1",
+            "runOnDemandStartTimeout": "15s", "runOnDemandCloseAfter": "10s"}
+
+
 def with_sound(cam):
     """Whether this is a camera of its own that shows one other camera, with sound. See sound.py."""
     return "mix" in cam and cam["streams"][0].get("audio") is True
@@ -741,10 +750,11 @@ def fit_profiles(done):
 
 
 def prepare(media, bridge):
-    """Give the media server what a camera mix needs: the sound paths, the bridge's right to publish on them and
-    a user for the mixer. Tells whether anything was missing."""
+    """Give the media server what a camera mix and watching with sound need: the sound paths, the bridge's right to
+    publish on them and a user for the mixer. Tells whether anything was missing."""
     before = copy.deepcopy(media)
     media["paths"].setdefault(SOUND, {})
+    media["paths"][WATCHES] = watch_route()
     publisher = urlsplit(bridge["media"]["rtsp_base_url"]).username
     rule = {"action": "publish", "path": SOUND}
     users = media["authInternalUsers"]
@@ -753,7 +763,8 @@ def prepare(media, bridge):
         if (publishes or user.get("user") == publisher) and rule not in user["permissions"]:
             user["permissions"].append(rule)
     rights = [{"action": "read", "path": "~^cam-[a-z0-9-]+$"}, {"action": "read", "path": MIX},
-              {"action": "publish", "path": MIX}, {"action": "publish", "path": MIXES}]
+              {"action": "publish", "path": MIX}, {"action": "publish", "path": MIXES},
+              {"action": "read", "path": WATCHES}, {"action": "publish", "path": WATCHES}]
     found = next((user for user in users if user.get("user") == MIXER), None)
     if found is None:
         users.append({"user": MIXER, "pass": secrets.token_hex(24), "permissions": rights})
@@ -781,16 +792,30 @@ def mix(req):
     return {"url": "/live/" + MIX + "/index.m3u8", "silent": [display(cam) for cam in cams if cam not in heard]}
 
 
+def audible(path, media):
+    """The path that plays this camera with its sound, or the camera's own path when that is not possible now."""
+    password = next((user["pass"] for user in media["authInternalUsers"] if user.get("user") == MIXER), None)
+    try:
+        heard = password is not None and describe(path + mixer.SOUND, MIXER, password) == 200
+    except (OSError, ValueError, IndexError):
+        heard = False
+    return WATCH + path if heard and start_mix(WATCH + path, media) else path
+
+
 def view(req):
     """Make sure a camera or a mix gives a picture, and tell where the page plays it."""
-    cam = camera(read(ONVIF), req.get("id"))
+    onvif = read(ONVIF)
+    cam = camera(onvif, req.get("id"))
+    if with_sound(cam):  # A browser does not play the sound a recorder gets, so it shows the camera itself.
+        cam = camera(onvif, cam["mix"][0])
     if "mix" in cam:
         if not start_mix(stream_path(cam), read(MEDIA)):
             raise Problem("Het samengestelde beeld is niet gestart. Geeft minstens één van zijn camera's beeld?")
     elif source_live(cam) is False:
         raise Problem("De bridge ontvangt geen video van " + display(cam) +
                       ". Controleer het livebeeld in Google Home en probeer het opnieuw.")
-    return {"url": "/live/" + stream_path(cam) + "/index.m3u8"}
+    path = stream_path(cam) if "mix" in cam else audible(stream_path(cam), read(MEDIA))
+    return {"url": "/live/" + path + "/index.m3u8"}
 
 
 def casting(action, req):
@@ -1199,7 +1224,7 @@ def restored(files):
                        and re.fullmatch(r"127\.0\.0\.\d{1,3}", c["onvif"]["ip"]) for c in cameras)
             or not all(text(u["user"], u["pass"], *u.get("ips", [])) and all(r["action"] in ("read", "publish") and text(r["path"])
                                                          for r in u["permissions"]) for u in users)
-            or not all(path in (SOUND, MIX) or re.fullmatch(r"cam-[a-z0-9-]+", path) for path in paths)
+            or not all(path in (SOUND, WATCHES, MIX) or re.fullmatch(r"cam-[a-z0-9-]+", path) for path in paths)
             # The mixer's password becomes part of a command line.
             or not all(re.fullmatch(r"[0-9a-f]{48}", u["pass"]) for u in users if u["user"] == MIXER)
             or not all(c.get("paused", True) is True for c in devices)

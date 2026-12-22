@@ -463,12 +463,12 @@ function pause(cam) {
   else el("fields").append(make("p", cam.paused ? t("pause.resume") : t("pause.pause")), make("p", t("pause.bridgeRestart")));
   onSubmit(cam.paused ? t("action.resume") : t("action.pause"), () => api("pause", {id: cam.id, paused: !cam.paused}));
 }
-// Sound for UniFi Protect, per camera. Protect may only notice it when it adopts the camera, so that is told first.
+// Sound for UniFi Protect, per camera. Protect only notices it when it adopts the camera, so that is told first.
 function protectSound(cam) {
   const on = cam.sound !== "off";
   modal(t("action.sound"));
   el("fields").append(make("strong", cam.name), make("p", on ? t("sound.isOn") : t("sound.isOff")));
-  if (!on) el("fields").append(make("p", t("sound.protect")), make("p", t("sound.adopt")));
+  if (!on) el("fields").append(make("p", t("sound.adopt")), make("p", t("sound.protect")));
   el("fields").append(make("p", t("sound.restart")));
   onSubmit(on ? t("sound.turnOff") : t("sound.turnOn"), () => api("sound", {id: cam.id, on: !on}));
 }

@@ -110,9 +110,10 @@ You'll find the interface name with `ip -4 route show default`, after the word `
   timeline, the problem is Google's event channel, and the admin page points to the step that fixes it.
 - **Sound.** Watch on the admin page, and a TV you cast to, play the camera's sound too, if it gives any. On the
   page it starts muted: click the speaker. NestUnifi converts the sound only while someone is watching.
-- **Sound in Protect.** Off for every camera until you turn it on: the camera's gear, then Sound in Protect. In
-  Protect, set the camera's Stream Compatibility Mode to Improved and turn on Enable Audio. If there's still no sound,
-  remove the camera in Protect and adopt it again; save the recordings you want to keep first.
+- **Sound in Protect.** Off for every camera until you turn it on: the camera's gear, then Sound in Protect. Protect
+  only notices the sound when it adopts a camera, so remove an adopted camera in Protect and adopt it again; Protect
+  7.4 kept the old recordings, but save anything important first. Then, in the camera's settings in Protect, set
+  Stream Compatibility Mode to Improved and apply. Enable Audio appears: turn it on and apply again.
 - **Combining cameras.** With Combine on the admin page you put two to four cameras side by side in one
   picture, with their sound in one track. Watch it first, or add it as a camera: it gets its own address on your
   network and you adopt it in Protect like any other camera. Combining costs processing power while someone is

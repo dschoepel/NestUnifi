@@ -1,0 +1,132 @@
+"""The sound track beside a camera's video: silence without sound, and video that never waits for it."""
+import os
+import socket
+import threading
+import time
+import unittest
+from unittest.mock import patch
+
+import sound
+
+SDP = ("v=0\r\nm=audio 0 RTP/AVP 111\r\na=rtpmap:111 opus/48000/2\r\na=control:trackID=0\r\n"
+       "m=video 0 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\na=fmtp:96 packetization-mode=1\r\n"
+       "a=control:rtsp://127.0.0.1:8554/cam-a/trackID=1\r\n")
+
+
+class Deaf:
+    """A camera that never gives sound."""
+    process = None
+
+    def keep_going(self, now):
+        pass
+
+    def piece(self):
+        return sound.SILENCE
+
+
+def packets(conn):
+    """Everything the media server gets until the relay stops, as (channel, packet)."""
+    found, data = [], b""
+    while True:
+        try:
+            more = conn.recv(65536)
+        except OSError:
+            more = b""
+        if not more:
+            return found
+        data += more
+        while len(data) >= 4 and len(data) >= 4 + int.from_bytes(data[2:4], "big"):
+            size = 4 + int.from_bytes(data[2:4], "big")
+            found.append((data[1], data[4:size]))
+            data = data[size:]
+
+
+class Relay(unittest.TestCase):
+    def test_video_is_found_in_the_description_whatever_its_place(self):
+        lines, control = sound.video_part(SDP)
+        self.assertEqual(lines, ["m=video 0 RTP/AVP 96", "a=rtpmap:96 H264/90000", "a=fmtp:96 packetization-mode=1"])
+        self.assertEqual(control, "rtsp://127.0.0.1:8554/cam-a/trackID=1")
+        with self.assertRaises(sound.Broken):
+            sound.video_part("v=0\r\nm=audio 0 RTP/AVP 111\r\n")
+
+    def test_video_passes_unchanged_beside_a_steady_sound_track(self):
+        ends = [socket.socketpair() for _ in range(2)]
+        for pair in ends:
+            for end in pair:
+                self.addCleanup(end.close)
+        conns = []
+        for ours, _ in ends:
+            conn = sound.Connection.__new__(sound.Connection)
+            conn.sock, conn.data = ours, b""
+            conns.append(conn)
+        got = []
+        reader = threading.Thread(target=lambda: got.extend(packets(ends[1][1])))
+        reader.start()
+
+        def play():
+            for n in range(10):
+                frame = b"$\0" + (1000).to_bytes(2, "big") + bytes([n]) * 1000
+                ends[0][1].sendall(frame[:500])  # A packet can arrive in two parts.
+                time.sleep(0.02)
+                ends[0][1].sendall(frame[500:] + b"$\1\0\4RTCP")
+            time.sleep(0.1)
+            ends[0][1].close()
+        threading.Thread(target=play).start()
+        with self.assertRaises(sound.Broken):
+            sound.relay(*conns, Deaf())
+        ends[1][0].close()
+        reader.join(5)
+        self.assertEqual([p for c, p in got if c == 0], [bytes([n]) * 1000 for n in range(10)])
+        heard = [p for c, p in got if c == 2]
+        self.assertTrue(8 <= len(heard) <= 25, len(heard))  # 50 a second.
+        first = heard[0]
+        self.assertEqual(first[:2], b"\x80\x88")
+        for n, packet in enumerate(heard):
+            self.assertEqual(packet[12:], sound.SILENCE)
+            self.assertEqual(int.from_bytes(packet[4:8], "big"), n * sound.PIECE)
+            self.assertEqual(int.from_bytes(packet[2:4], "big"), (int.from_bytes(first[2:4], "big") + n) & 0xffff)
+        self.assertEqual({c for c, _ in got}, {0, 2})
+
+
+class Pieces(unittest.TestCase):
+    def setUp(self):
+        self.sound = sound.Sound("rtsp://u:secret@127.0.0.1:8554/cam-a-audio")
+
+    def test_sound_waits_for_a_reserve_and_catches_up_when_late(self):
+        s = self.sound
+        s.process = object()
+        s.data = b"a" * (sound.READY - 1)
+        self.assertEqual(s.piece(), sound.SILENCE)
+        s.data += b"a"
+        self.assertEqual([s.piece() for _ in range(5)], [b"a" * sound.PIECE] * 5)
+        self.assertEqual(s.piece(), sound.SILENCE)
+        s.data = b"b" * sound.PIECE
+        self.assertEqual(s.piece(), sound.SILENCE)  # It ran dry, so it builds a reserve again.
+        s.data = b"o" * 10000 + b"n" * sound.READY
+        self.assertEqual(s.piece(), b"n" * sound.PIECE)
+
+    def test_a_camera_without_sound_is_asked_ever_less_often(self):
+        class Ended:
+            def __init__(self):
+                self.stdout = open(os.devnull, "rb")
+
+            def wait(self):
+                pass
+        waits, now = [], 0.0
+        with patch.object(sound.subprocess, "Popen", lambda *a, **k: Ended()), patch("builtins.print") as said:
+            for _ in range(7):
+                self.sound.keep_going(now)
+                self.assertIsNotNone(self.sound.process)
+                self.sound.read(now)
+                self.sound.keep_going(now)
+                self.assertIsNone(self.sound.process)
+                self.sound.piece()
+                waits.append(self.sound.pause)
+                now = self.sound.again
+        self.assertEqual(waits, [4, 8, 16, 32, 60, 60, 60])
+        said.assert_called_once()  # Not again at every attempt.
+        self.assertNotIn("secret", str(said.call_args))
+
+
+if __name__ == "__main__":
+    unittest.main()

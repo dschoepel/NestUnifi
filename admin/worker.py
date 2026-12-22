@@ -419,6 +419,18 @@ def mix_route(target, sources):
             "runOnDemandStartTimeout": "40s", "runOnDemandCloseAfter": "10s"}
 
 
+def sound_route(target, source):
+    """How the media server gives one camera a sound track: it runs the relay while someone watches. The camera's own
+    path closes when its video restarts; a short wait here lets a recorder come back right after that."""
+    return {"runOnDemand": " ".join(["python3", "-IB", "/app/sound.py", "run", target, source]),
+            "runOnDemandStartTimeout": "20s", "runOnDemandCloseAfter": "1s"}
+
+
+def with_sound(cam):
+    """Whether this is a camera of its own that shows one other camera, with sound. See sound.py."""
+    return "mix" in cam and cam["streams"][0].get("audio") is True
+
+
 def mix_parts(onvif, ids):
     if not isinstance(ids, list) or not 2 <= len(ids) <= 4 or len(set(map(str, ids))) != len(ids):
         raise Problem("Kies twee tot vier camera's.")
@@ -437,9 +449,10 @@ def start_mix(path, media):
         return False
 
 
-def add_mix(bridge, onvif, media, cams, label, password):
+def add_mix(bridge, onvif, media, cams, label, password, sound=False):
     """A mix as a camera of its own: an identity on the network like any other, and a path the mixer fills while
-    a recorder reads it. Google knows nothing of it, so the bridge has no entry for it and it reports no motion."""
+    a recorder reads it. Google knows nothing of it, so the bridge has no entry for it and it reports no motion.
+    With `sound` it is one camera's own video, with its sound beside it."""
     uid = uuid.uuid4()
     internal = "mix-" + uid.hex[:16]
     mac = "02:" + ":".join("%02x" % b for b in uid.bytes[:5])
@@ -454,8 +467,11 @@ def add_mix(bridge, onvif, media, cams, label, password):
            "auth": {"username": cams[0]["auth"]["username"]}, "mix": [c["uuid"] for c in cams],
            "streams": [{"name": "main", "rtsp": "rtsp://mediamtx:8554/"+path, "width": width, "height": height,
                         "framerate": mixer.RATE, "bitrate": 1500}]}
+    if sound:
+        cam["info"]["model"] = "Camera with Sound"
+        cam["streams"] = [dict(cams[0]["streams"][0], name="main", rtsp="rtsp://mediamtx:8554/"+path, audio=True)]
     onvif["devices"].append(cam)
-    media["paths"][path] = mix_route(path, [stream_path(c) for c in cams])
+    media["paths"][path] = sound_route(path, stream_path(cams[0])) if sound else mix_route(path, [stream_path(c) for c in cams])
     set_reader(cam, media, password, adding=True)
     return cam
 
@@ -559,7 +575,7 @@ def recover():
         else:
             replace(Path(path), data)
     # A restored camera may have been offline before; waiting for it would keep every request failing.
-    cam = None if job["action"] in ("add", "mixadd", "remove", "restore", "pause") else camera(read(ONVIF), job["camera"]["uuid"])
+    cam = None if job["action"] in ("add", "mixadd", "soundtest", "remove", "restore", "pause") else camera(read(ONVIF), job["camera"]["uuid"])
     ready(cam)
     if job["action"] == "password":
         confirm_reader(cam, job["camera"]["auth"]["password"])
@@ -631,6 +647,15 @@ def change(action, req, live=None):
         before[str(MEDIA)] = copy.deepcopy(media)
         cam = add_mix(read(BRIDGE), onvif, media, mix_parts(onvif, req.get("ids")), label,
                       password_input(req.get("password")))
+    elif action == "soundtest":  # Only from sound.py on this system: web.py does not pass this action on.
+        name = str(req.get("camera")).casefold()
+        source = camera(onvif, next((c["uuid"] for c in onvif["devices"] if display(c).casefold() == name), None))
+        if "mix" in source:
+            raise Problem("Een samengesteld beeld kan geen deel van een ander zijn.")
+        media = read(MEDIA)
+        before[str(MEDIA)] = copy.deepcopy(media)
+        label = name_input(display(source)[:MAX_NAME - 8].strip() + " (sound)")
+        cam = add_mix(read(BRIDGE), onvif, media, [source], label, source["auth"]["password"], sound=True)
     else:
         bridge, media = read(BRIDGE), read(MEDIA)
         config_ids = {key(c["device_id"]) for c in bridge["cameras"]}
@@ -641,7 +666,7 @@ def change(action, req, live=None):
             raise Problem("Google biedt dit apparaat niet meer aan. Zoek opnieuw.")
         before.update({str(BRIDGE): copy.deepcopy(bridge), str(MEDIA): copy.deepcopy(media)})
         cam = add_configs(bridge, onvif, media, dev, label, password_input(req.get("password")))
-    if action in ("add", "mixadd", "rename") and any(display(c).casefold() == label.casefold() and c is not cam
+    if action in ("add", "mixadd", "soundtest", "rename") and any(display(c).casefold() == label.casefold() and c is not cam
                                              for c in onvif["devices"]):
         raise Problem("Er is al een camera met deze naam.")
     replace(PENDING, {"action": action, "camera": cam, "before": before})
@@ -667,6 +692,8 @@ def change(action, req, live=None):
         raise
     if action == "pause":
         return {"name": label, "paused": paused}
+    if action == "soundtest":
+        return {"name": label, "username": cam["auth"]["username"]}
     return {"name": label, "removed": True} if action == "remove" else {"name": label}
 
 
@@ -1178,11 +1205,12 @@ def restored(files):
             or not all(c.get("paused", True) is True for c in devices)
             or {stream_path(c) for c in plain.values()} != published or not published <= paths.keys()
             or not all(re.fullmatch(MIXES[1:], stream_path(c)) and stream_path(c) in paths and isinstance(c["mix"], list)
-                       and 2 <= len(c["mix"]) <= 4 and all(text(part) and part in plain for part in c["mix"])
+                       and (len(c["mix"]) == 1 if with_sound(c) else 2 <= len(c["mix"]) <= 4) and all(text(part) and part in plain for part in c["mix"])
                        for c in mixes)):
         raise TypeError
     for cam in mixes:
-        paths[stream_path(cam)] = mix_route(stream_path(cam), [stream_path(plain[part]) for part in cam["mix"]])
+        path, parts = stream_path(cam), [stream_path(plain[part]) for part in cam["mix"]]
+        paths[path] = sound_route(path, parts[0]) if with_sound(cam) else mix_route(path, parts)
     bridge = dict(read(BRIDGE), google=google, media={"rtsp_base_url": base.geturl()}, cameras=cameras,
                   events={"onvif": bool(bridge.get("events", {}).get("onvif"))})
     media = dict(read(MEDIA), authInternalUsers=users, paths=paths)
@@ -1241,7 +1269,7 @@ def dispatch(req):
         return view(req)
     if action in ("castlist", "cast", "caststop"):
         return casting(action, req)
-    if action in ("add", "mixadd", "rename", "profile", "password", "remove", "pause"):
+    if action in ("add", "mixadd", "soundtest", "rename", "profile", "password", "remove", "pause"):
         return change(action, req)
     if action == "diagnose":
         return diagnose()

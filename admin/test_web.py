@@ -72,7 +72,9 @@ class Routes(unittest.TestCase):
             self.assertEqual(self.post("access"), (200, {"claimed": True, "ready": True, "signed_in": False}))
         for path in ("/", "/app.js", "/oauth2callback?code=x"):
             self.assertEqual(self.request("GET", path)[0], 200)
-        self.assertEqual(self.post("renew")[0], 404)  # Between web.py and the worker only.
+        for inside in ("renew", "soundtest"):  # Not for a browser, signed in or not.
+            self.assertNotIn(inside, web.ACTIONS)
+            self.assertEqual(self.post(inside)[0], 404)
         self.assertEqual(Worker.seen, [])
 
     def test_an_ended_session_or_a_missing_list_lets_nobody_in(self):

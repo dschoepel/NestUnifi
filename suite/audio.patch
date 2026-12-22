@@ -1,0 +1,34 @@
+--- a/internal/config/config.go
++++ b/internal/config/config.go
+@@ -85,6 +85,8 @@ type Stream struct {
+ 	Height    int    `yaml:"height"`
+ 	Framerate int    `yaml:"framerate"`
+ 	Bitrate   int    `yaml:"bitrate"`
++	// Audio tells that the stream carries sound, always as G.711 at 8 kHz.
++	Audio bool `yaml:"audio,omitempty"`
+ 	// ProxyPort must be set when this stream's upstream host:port differs from
+ 	// the primary stream's; otherwise it shares Device.Ports.RTSP.
+ 	ProxyPort int `yaml:"proxy_port,omitempty"`
+--- a/internal/onvif/media.go
++++ b/internal/onvif/media.go
+@@ -21,6 +21,9 @@ func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) {
+ 		return
+ 	}
+ 
++	if s.handleAudio(w, req) {
++		return
++	}
+ 	switch req.Action {
+ 	case "GetServiceCapabilities":
+ 		write(w, s.mediaServiceCapabilities())
+@@ -140,7 +143,9 @@ func encoderName(st *config.Stream) string {
+ func (s *Server) profileBody(st *config.Stream) string {
+ 	return "<tt:Name>" + soap.XMLEscape(st.ProfileToken()) + "</tt:Name>" +
+ 		s.videoSourceConfig("VideoSourceConfiguration") +
+-		videoEncoderConfig("VideoEncoderConfiguration", st)
++		audioSourceNode(st) +
++		videoEncoderConfig("VideoEncoderConfiguration", st) +
++		audioEncoderNode(st)
+ }
+ 
+ func (s *Server) profiles() string {

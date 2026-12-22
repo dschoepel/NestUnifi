@@ -224,6 +224,19 @@ class Wizard(unittest.TestCase):
         self.assertEqual(worker.read(worker.MEDIA)["paths"], old["paths"])
         self.assertEqual(worker.read(worker.ONVIF)["devices"][-1], mix)
 
+    def test_backup_brings_a_camera_with_sound_back(self):
+        self.linked_with_camera()
+        self.ask("soundtest", camera=worker.display(worker.read(worker.ONVIF)["devices"][0]))
+        saved = json.loads(json.dumps(self.ask("backup")))
+        old, cam = worker.read(worker.MEDIA), worker.read(worker.ONVIF)["devices"][-1]
+        path = worker.stream_path(cam)
+        self.assertTrue(old["paths"][path]["runOnDemand"].startswith("python3 -IB /app/sound.py run " + path + " cam-device-"))
+        self.fresh_installation()
+        saved["files"]["media/mediamtx.yml"]["paths"][path] = {"runOnDemand": "touch /tmp/owned"}
+        self.ask("restore", backup=saved)
+        self.assertEqual(worker.read(worker.MEDIA)["paths"], old["paths"])
+        self.assertEqual(worker.read(worker.ONVIF)["devices"][-1], cam)
+
     def test_failed_restore_leaves_the_new_installation_as_it_was(self):
         self.linked_with_camera()
         saved = self.ask("backup")

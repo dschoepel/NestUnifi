@@ -206,6 +206,29 @@ class CameraChanges(unittest.TestCase):
         self.assertEqual(worker.BRIDGE.stat().st_mtime_ns, bridge_written)
         self.assertFalse(worker.PENDING.exists())
 
+    def test_one_camera_with_sound_stands_beside_the_camera_itself(self):
+        self.two_cameras()
+        bridge_written = worker.BRIDGE.stat().st_mtime_ns
+        made = worker.dispatch({"action": "soundtest", "camera": "tuin"})
+        self.assertEqual(made, {"name": "Tuin (sound)", "username": "test"})
+        cam, garden = worker.read(worker.ONVIF)["devices"][-1], self.onvif["devices"][1]
+        path = worker.stream_path(cam)
+        self.assertEqual(cam["streams"], [dict(garden["streams"][0], name="main", audio=True,
+                                               rtsp="rtsp://test:fixture@mediamtx:8554/" + path)])
+        self.assertNotEqual(cam["mac"], garden["mac"])
+        self.assertIs(device_config(cam)["devices"][0]["streams"][0]["audio"], True)
+        media = worker.read(worker.MEDIA)
+        self.assertEqual(media["paths"][path]["runOnDemand"], "python3 -IB /app/sound.py run %s cam-tuin" % path)
+        # The camera itself stays exactly as it was, and the bridge does not start again.
+        self.assertEqual(worker.read(worker.ONVIF)["devices"][:-1], self.onvif["devices"])
+        self.assertEqual(worker.BRIDGE.stat().st_mtime_ns, bridge_written)
+        for name, refused in (("tuin", "al een camera met deze naam"), ("Tuin (sound)", "deel van een ander"),
+                              ("onbekend", "niet meer in de configuratie"), (None, "niet meer in de configuratie")):
+            with self.assertRaisesRegex(worker.Problem, refused):
+                worker.dispatch({"action": "soundtest", "camera": name})
+        worker.dispatch({"action": "remove", "id": cam["uuid"]})
+        self.assertEqual((worker.read(worker.ONVIF), worker.read(worker.MEDIA)), (self.onvif, self.media))
+
     def test_camera_server_config_uses_onvif_fields(self):
         cam = dict(self.onvif["devices"][0], kind="DISPLAY", display_name="Woonkamer",
                    info=worker.product_info({"firmware": "1"}, "DISPLAY"))

@@ -53,7 +53,7 @@ def write(path, value, group=None):
         try:
             json.dump(value, f)
             if group is not None:
-                os.fchown(f.fileno(), 0, group)
+                os.fchown(f.fileno(), -1, group)
                 os.fchmod(f.fileno(), 0o640)
             f.flush()
             os.fsync(f.fileno())

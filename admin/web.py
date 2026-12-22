@@ -38,10 +38,10 @@ STATIC["/assets/hls.light.min.js"] = ("assets/hls.light.min.js", "text/javascrip
 # The page's words in each language.
 for locale in (ASSETS / "locales").glob("*.json"):
     STATIC["/locales/" + locale.name] = ("locales/" + locale.name, "application/json; charset=utf-8")
-LIVE = re.compile(r"/live/(cam-[a-z0-9-]+|mix)/([A-Za-z0-9_-]+\.(?:m3u8|ts))")
+LIVE = re.compile(r"/live/((?:watch-)?cam-[a-z0-9-]+|mix)/([A-Za-z0-9_-]+\.(?:m3u8|ts))")
 # A cast device plays a stream only when any website may read it. So it gets an address of its own that holds a
 # key no website can guess, and the address the page itself plays stays closed to other websites.
-CAST = re.compile(r"/cast/(cam-[a-z0-9-]+|mix)/([0-9a-f]{64})/([A-Za-z0-9_-]+\.(?:m3u8|ts))")
+CAST = re.compile(r"/cast/((?:watch-)?cam-[a-z0-9-]+|mix)/([0-9a-f]{64})/([A-Za-z0-9_-]+\.(?:m3u8|ts))")
 # Every camera has a private listener inside the container, numbered 1 to 254, that gives its latest image.
 STILL = re.compile(r"/snapshot/([1-9]\d{0,2})\.jpg(?:\?\d{1,16})?")
 STILL_SOURCE = "http://127.0.0.%d/trigger/snapshot"

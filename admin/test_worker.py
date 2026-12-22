@@ -2,6 +2,7 @@
 import io
 import json
 import os
+import re
 import socketserver
 import struct
 import subprocess
@@ -61,8 +62,34 @@ class CameraChanges(unittest.TestCase):
         self.assertEqual(publisher["permissions"], [{"action": "publish", "path": "cam-keuken-camera"},
                                                     {"action": "publish", "path": worker.SOUND}])
         self.assertEqual((mixer["user"], len(mixer["pass"])), (worker.MIXER, 48))
-        self.assertEqual(set(media["paths"]), {"cam-keuken-camera", worker.SOUND})
+        self.assertEqual(set(media["paths"]), {"cam-keuken-camera", worker.SOUND, worker.WATCHES})
         self.assertFalse(worker.prepare(media, self.bridge))
+
+    def test_watching_a_camera_brings_its_sound_when_it_has_any(self):
+        worker.prepare(self.media, self.bridge)
+        worker.MEDIA.write_text(json.dumps(self.media))
+        view = lambda uid: worker.dispatch({"action": "view", "id": uid})["url"].split("/")[2]
+        camera, sound, both = "cam-keuken-camera", "cam-keuken-camera-audio", "watch-cam-keuken-camera"
+        # The media server recognizes the path, and the route gets the camera's own path from it.
+        self.assertEqual(re.fullmatch(worker.WATCHES[1:], both)[1], camera)
+        self.assertTrue(self.media["paths"][worker.WATCHES]["runOnDemand"].startswith("python3 -IB /app/sound.py watch "))
+        there, asked = {camera, sound, both}, []
+
+        def describe(path, username, password, timeout=6):
+            asked.append(path)
+            return 200 if path in there else 404
+        with patch.object(worker, "describe", describe):
+            self.assertEqual(view("fixed-id"), both)
+            there.discard(both)  # It does not start: then the picture alone.
+            self.assertEqual(view("fixed-id"), camera)
+            there.discard(sound)
+            asked.clear()
+            self.assertEqual(view("fixed-id"), camera)
+            self.assertNotIn(both, asked)  # Nothing is started for a camera without sound.
+            # The camera with sound for a recorder is watched as the camera it shows.
+            worker.dispatch({"action": "soundtest", "camera": "Keuken camera"})
+            there.update((sound, both))
+            self.assertEqual(view(worker.read(worker.ONVIF)["devices"][-1]["uuid"]), both)
 
     def two_cameras(self):
         garden = dict(self.onvif["devices"][0], name="Tuin", uuid="garden-id", mac="02:ab:cd:ef:00:02",

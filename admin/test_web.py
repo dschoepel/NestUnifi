@@ -220,6 +220,8 @@ class Routes(unittest.TestCase):
             self.assertEqual(self.request("GET", "/live/cam-a/../x.m3u8")[0], 404)
             self.assertEqual(self.request("GET", "/live/mix/index.m3u8")[0], 404)  # The camera mix, not running here.
             self.assertEqual(self.request("GET", "/live/mixer/index.m3u8")[0], 404)
+            for path in ("watch-cam-a", "watch-mix", "watch-"):  # With its sound: only ever a camera.
+                self.assertEqual(bool(web.LIVE.fullmatch("/live/" + path + "/index.m3u8")), path == "watch-cam-a")
             # A cast device reads the same stream at an address with a key. Only there may any website read it.
             self.assertIsNone(self.answer.getheader("Access-Control-Allow-Origin"))
             self.cookie = None

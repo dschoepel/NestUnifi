@@ -108,6 +108,8 @@ You'll find the interface name with `ip -4 route show default`, after the word `
   `event`, `camera` and `time`. Choose the language of the messages there too (see [Languages](#languages)).
 - **Motion doesn't reach Protect?** Choose Send test motion for the camera. If that does show in the Protect
   timeline, the problem is Google's event channel, and the admin page points to the step that fixes it.
+- **Sound.** Watch on the admin page, and a TV you cast to, play the camera's sound too, if it gives any. On the
+  page it starts muted: click the speaker. NestUnifi converts the sound only while someone is watching.
 - **Combining cameras.** With Combine on the admin page you put two to four cameras side by side in one
   picture, with their sound in one track. Watch it first, or add it as a camera: it gets its own address on your
   network and you adopt it in Protect like any other camera. Combining costs processing power while someone is

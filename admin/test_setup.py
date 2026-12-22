@@ -122,7 +122,7 @@ class Wizard(unittest.TestCase):
         self.assertEqual(publisher["permissions"], [{"action": "publish", "path": worker.SOUND}, {"action": "publish", "path": path}])
         self.assertEqual(reader["permissions"], [{"action": "read", "path": path}])
         self.assertEqual(mixer["user"], worker.MIXER)
-        self.assertEqual(set(media["paths"]), {worker.SOUND, path})
+        self.assertEqual(set(media["paths"]), {worker.SOUND, worker.WATCHES, path})
         self.assertEqual(self.ask("setup")["cameras"], 1)
 
     def test_link_check_follows_google_and_relinking_restarts_the_bridge(self):

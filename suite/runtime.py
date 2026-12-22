@@ -22,6 +22,7 @@ STATUS = Path("/run/suite-status.json")
 # The bridge writes here whether it can read Google's event subscription. The admin page shows it.
 EVENTS = Path("/run/bridge/events.json")
 LEASES = Path("/run/leases")
+SOUNDS = "sound-"  # Before a camera's path: the same video with sound for a recorder. The worker has the route for it.
 # The latest output of every service, for the diagnostics download. Two files of at most 128 KB, in memory.
 LOG = Path("/run/suite-log.txt")
 log_lock = threading.Lock()
@@ -158,6 +159,9 @@ def device_config(cam):
     device.pop("mix", None)
     name = device.pop("display_name", cam["name"])
     device.update(name=name, ports={"soap": 80, "rtsp": 554})
+    if "mix" not in cam:  # A camera whose sound is switched on. Its own path stays in the configuration.
+        device["streams"] = [dict(st, rtsp=("/" + SOUNDS).join(st["rtsp"].rsplit("/", 1))) if st.get("audio") is True else st
+                             for st in cam["streams"]]
     return {"server": {"discovery": True}, "web": {"enabled": False}, "devices": [device]}
 
 

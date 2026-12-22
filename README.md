@@ -48,12 +48,17 @@ De pagina vraagt eerst om je aan te melden. Het script heeft een gebruikersnaam 
 gezet, als `NESTUNIFI_ADMIN_USER` en `NESTUNIFI_ADMIN_PASSWORD`. Meld je daar één keer mee aan; daarna kies je op
 de pagina een eigen wachtwoord.
 
-Liever met de hand, of via het beheerscherm van je NAS? Maak naast `compose.yaml` een bestand `.env` met de
-naam van je bedrade interface en een beginwachtwoord dat je zelf bedenkt, en start het project:
+Liever met de hand, of via het beheerscherm van je NAS? Kopieer
+[`.env.example`](.env.example) naar `.env`, naast `compose.yaml`:
 
 ```sh
-echo "NESTUNIFI_LAN_INTERFACE=eth0" > .env
-echo "NESTUNIFI_ADMIN_PASSWORD=kies-zelf-iets" >> .env
+cp .env.example .env && chmod 600 .env
+```
+
+Haal in `.env` het `#` weg voor `NESTUNIFI_LAN_INTERFACE` en `NESTUNIFI_ADMIN_PASSWORD`, en vul de naam van je
+bedrade interface in en een beginwachtwoord dat je zelf bedenkt. Start daarna het project:
+
+```sh
 docker compose up -d
 ```
 

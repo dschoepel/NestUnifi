@@ -48,12 +48,17 @@ The page first asks you to sign in. The script put a username and an initial pas
 `NESTUNIFI_ADMIN_USER` and `NESTUNIFI_ADMIN_PASSWORD`. Sign in with those once, and the page has you choose a
 password of your own.
 
-Prefer to do it by hand, or through your NAS's management screen? Create a `.env` file next to `compose.yaml`
-with the name of your wired interface and an initial password you make up, and start the project:
+Prefer to do it by hand, or through your NAS's management screen? Copy
+[`.env.example`](.env.example) to `.env`, next to `compose.yaml`:
 
 ```sh
-echo "NESTUNIFI_LAN_INTERFACE=eth0" > .env
-echo "NESTUNIFI_ADMIN_PASSWORD=choose-something" >> .env
+cp .env.example .env && chmod 600 .env
+```
+
+In `.env`, remove the `#` before `NESTUNIFI_LAN_INTERFACE` and `NESTUNIFI_ADMIN_PASSWORD`, and fill in the name of
+your wired interface and an initial password you make up. Then start the project:
+
+```sh
 docker compose up -d
 ```
 

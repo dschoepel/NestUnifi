@@ -13,7 +13,7 @@ from pathlib import Path
 import errors
 
 HERE = Path(__file__).resolve().parent
-RAISERS = {"worker.py": "Problem", "google_api.py": "Failure"}
+RAISERS = {"worker.py": "Problem", "google_api.py": "Failure", "access.py": "Refused"}
 PLACEHOLDER = re.compile(r"\{(\w+)\}")
 
 
@@ -126,7 +126,7 @@ class Words(unittest.TestCase):
             if name in ("notifyTestFailed", "castRefused"):  # Their patterns also allow upstream's longer forms.
                 continue
             with self.subTest(error=name):
-                text = PLACEHOLDER.sub(lambda m: "404" if m[1] == "status" else "Tuin", table["error." + name])
+                text = PLACEHOLDER.sub(lambda m: "404" if m[1] in ("status", "seconds") else "Tuin", table["error." + name])
                 if "{step}" in table["error." + name]:
                     text = table["error." + name].replace("{step}", "API's aanzetten").replace("{reason}", "nee")
                 self.assertTrue(pattern.fullmatch(text), text)

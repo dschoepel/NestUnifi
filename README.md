@@ -44,11 +44,16 @@ Het script zoekt de netwerkinterface op, downloadt NestUnifi en start het. Aan h
 beheerpagina, bijvoorbeeld `http://192.168.1.10:8780/`. Open dat adres in je browser. De pagina leidt je in vijf
 stappen door de koppeling met Google en het toevoegen van je camera's.
 
+De pagina vraagt eerst om je aan te melden. Het script heeft een gebruikersnaam en een beginwachtwoord in `.env`
+gezet, als `NESTUNIFI_ADMIN_USER` en `NESTUNIFI_ADMIN_PASSWORD`. Meld je daar één keer mee aan; daarna kies je op
+de pagina een eigen wachtwoord.
+
 Liever met de hand, of via het beheerscherm van je NAS? Maak naast `compose.yaml` een bestand `.env` met de
-naam van je bedrade interface en start het project:
+naam van je bedrade interface en een beginwachtwoord dat je zelf bedenkt, en start het project:
 
 ```sh
 echo "NESTUNIFI_LAN_INTERFACE=eth0" > .env
+echo "NESTUNIFI_ADMIN_PASSWORD=kies-zelf-iets" >> .env
 docker compose up -d
 ```
 
@@ -59,16 +64,25 @@ De naam van de interface vind je met `ip -4 route show default`, achter het woor
 | Naam | Betekenis | Standaard |
 | --- | --- | --- |
 | `NESTUNIFI_LAN_INTERFACE` | Bedrade netwerkinterface van dit systeem | wordt door `install.sh` ingevuld |
+| `NESTUNIFI_ADMIN_USER` | Gebruikersnaam voor de beheerpagina | `admin` |
+| `NESTUNIFI_ADMIN_PASSWORD` | Beginwachtwoord, alleen voor de eerste keer aanmelden. Gebruik letters, cijfers en streepjes | wordt door `install.sh` ingevuld |
 | `NESTUNIFI_PORT` | Poort van de beheerpagina | `8780` |
 | `NESTUNIFI_HOSTNAMES` | Hostnamen waarmee je de pagina opent, gescheiden door komma's | leeg: alleen via het IP-adres |
 | `NESTUNIFI_IMAGE` | Het image dat gestart wordt, bijvoorbeeld een vaste versie zoals `ghcr.io/rvbcrs/nestunifi:2026.11.25` | `ghcr.io/rvbcrs/nestunifi:latest` |
 
 ## Goed om te weten
 
-- **Geen wachtwoord op de beheerpagina.** Iedereen in je thuisnetwerk kan haar openen, je camera's bekijken en
-  instellingen wijzigen. Bezoekers van buiten je netwerk weigert ze. Zet de poort dus niet open in je router. Wil
-  je de pagina van buitenaf bereiken, zet haar dan achter een dienst die zelf om een aanmelding vraagt, zoals
-  Cloudflare Access, en zet die hostnaam in `NESTUNIFI_HOSTNAMES`.
+- **Aanmelden.** Voor de beheerpagina, het livebeeld en de momentopnamen heb je je gebruikersnaam en wachtwoord
+  nodig. Een browser blijft aangemeld tot je de pagina 30 dagen niet hebt gebruikt, of tot je je afmeldt. Het
+  beginwachtwoord uit `.env` werkt niet meer zodra je een eigen wachtwoord hebt gekozen. Na vijf foute pogingen moet
+  iedereen een minuut wachten.
+- **Wachtwoord vergeten?** Voer `docker exec nestunifi python3 -IB /app/access.py reset` uit op het systeem waar
+  NestUnifi draait. Dat meldt elke browser af, en de gebruikersnaam en het beginwachtwoord uit `.env` werken weer
+  voor één keer. Je camera's en instellingen blijven zoals ze zijn.
+- **Alleen vanuit je eigen netwerk.** De pagina weigert ook bezoekers van buiten je netwerk. Zet de poort dus niet
+  open in je router. Wil je de pagina van buitenaf of via https bereiken, zet haar dan achter een reverse proxy en
+  zet die hostnaam in `NESTUNIFI_HOSTNAMES`. Vraagt die proxy zelf om een aanmelding, laat `/cast/` dan door, anders
+  werkt casten niet meer: een tv kan zich niet aanmelden.
 - **Vaste adressen.** Elke camera vraagt zelf een adres aan bij je router, en na een herstart hetzelfde adres
   opnieuw. De meeste routers geven het dan terug, zodat Protect de camera's terugvindt. Wil je zekerheid, leg
   de adressen dan ook in je router vast.
@@ -82,6 +96,7 @@ De naam van de interface vind je met `ip -4 route show default`, achter het woor
 - **Back-up en verhuizen.** Onder het tandwiel op de beheerpagina download je een back-up van je instellingen en
   de koppeling met Google. Op een nieuw systeem zet je die daar terug, voordat je camera's toevoegt. Zet
   NestUnifi op het oude systeem eerst uit: beide zouden dezelfde netwerkadressen gebruiken.
+  Het beheerwachtwoord zit niet in de back-up: het nieuwe systeem heeft zijn eigen.
 - **Meldingen.** Protect kent van deze camera's alleen beweging. Vul onder het tandwiel het adres van een eigen
   webhook in, bijvoorbeeld van een automatisering in Home Assistant, en NestUnifi stuurt daar een JSON-bericht
   naartoe wanneer er wordt aangebeld, wanneer een persoon is gezien of wanneer er iets hapert: de koppeling met
@@ -100,6 +115,7 @@ De naam van de interface vind je met `ip -4 route show default`, achter het woor
   onderdeel en de laatste logregels. Wachtwoorden en sleutels staan er niet in; namen en netwerkadressen van je
   camera's wel.
 - **Bijwerken:** draai `sh install.sh` opnieuw. Het haalt de nieuwste versie op; je instellingen blijven staan.
+  Kom je van een versie zonder aanmelding? Vervang dan eerst `compose.yaml` en `install.sh` door de nieuwste.
   De beheerpagina meldt wanneer er een nieuwe versie is. Daarvoor vraagt NestUnifi eens per dag de lijst met
   versies op bij `ghcr.io`.
 

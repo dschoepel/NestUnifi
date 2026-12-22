@@ -65,6 +65,8 @@ function message(id, value = "", error = false) {
 async function api(action, data = {}) {
   const r = await fetch("/api/" + action, {method: "POST", headers: {"Content-Type": "application/json", "X-NestUnifi": "1"}, body: JSON.stringify(data)});
   const json = await r.json().catch(() => ({}));
+  // The session ended, for example because the password was reset. Ask for the password again.
+  if (r.status === 401) showAccess(await api("access").catch(() => undefined));
   if (!r.ok) throw new Error(serverError(json));
   return json;
 }
@@ -942,10 +944,80 @@ function switchLanguage(code) {
     renderSetup();
   }
   if (!el("mix").hidden) showMix();
+  if (!el("access").hidden) showAccess(accessState);
 }
 el("language").onchange = () => switchLanguage(el("language").value);
+// Signing in. While there is no account yet, the user name and initial password from .env lead to choosing a password.
+// After that a browser signs in once and stays signed in while it is used.
+let accessState = {claimed: true, ready: true};
+function showAccess(state = {claimed: true, ready: true}) {
+  accessState = state;
+  setupState = undefined;
+  for (const id of ["setup", "overview", "mix", "bridge", "openSetup", "signOut"]) el(id).hidden = true;
+  if (el("modal").open) el("modal").close();
+  el("access").hidden = false;
+  if (!state.claimed && !state.ready) {
+    accessForm(t("access.closed"), t("access.closedHint"), [], [make("p", t("access.closedHelp")),
+      make("code", "NESTUNIFI_ADMIN_USER=admin\nNESTUNIFI_ADMIN_PASSWORD=…")]);
+    return;
+  }
+  const user = accessEntry("adminUser", t("access.user"), "username", "text"),
+    password = accessEntry("adminPassword", t("access.password"), "current-password");
+  accessForm(t("access.title"), state.claimed ? t("access.hint") : t("access.firstHint"), [user, password], state.claimed
+    ? [make("p", t("access.forgot")), make("code", "docker exec nestunifi python3 -IB /app/access.py reset")] : [],
+  t("access.signIn"), async () => {
+    const known = {user: user[1].value, password: password[1].value};
+    if ((await api("login", known)).initial) choosePassword(known);
+    else await enter();
+  });
+}
+function choosePassword(known) {
+  const fresh = accessEntry("newPassword", t("access.newPassword"), "new-password"),
+    repeat = accessEntry("newRepeat", t("password.repeat"), "new-password");
+  fresh[1].minLength = 10;
+  accessForm(t("access.welcome"), t("access.choose"), [fresh, repeat], [make("p", t("access.rule"))], t("access.setPassword"), async () => {
+    if (fresh[1].value !== repeat[1].value) throw new Error(t("password.mismatch"));
+    await api("claim", {...known, new: fresh[1].value});
+    await enter();
+  });
+}
+function accessEntry(id, title, purpose, type = "password") {
+  const [label, input] = entry(id, title, type);
+  input.autocomplete = purpose;
+  input.autocapitalize = "none";
+  input.maxLength = 128;
+  return [label, input];
+}
+function accessForm(title, hint, fields, help, action, fn) {
+  const form = el("accessForm"), status = make("p", undefined, "message");
+  el("accessTitle").textContent = title;
+  el("accessHint").textContent = hint;
+  status.setAttribute("role", "status");
+  form.replaceChildren(...fields.flat(), ...help, ...(action ? [submit(action)] : []), status);
+  form.onsubmit = e => {
+    e.preventDefault();
+    if (fn) act(form, t("access.checking"), fn);
+  };
+  if (fields.length) fields[0][1].focus();
+}
+async function enter() {
+  el("accessForm").replaceChildren(make("p", undefined, "message"));  // The password does not stay in the page.
+  el("access").hidden = true;
+  el("overview").hidden = false;
+  await start();
+}
+el("signOut").onclick = async () => {
+  try {
+    await api("logout");
+    location.replace("/");  // A fresh page, with nothing of the cameras left in it.
+  } catch (e) {
+    await showOverview().catch(() => {});
+    message("notice", e.message, true);
+  }
+};
+const back = new URLSearchParams(location.search);
+let returning = location.pathname === "/oauth2callback";
 async function start() {
-  const back = new URLSearchParams(location.search), returning = location.pathname === "/oauth2callback";
   let note;
   // Take the one-time code out of the address bar and the history before anything else.
   if (returning) history.replaceState(null, "", "/");
@@ -953,6 +1025,9 @@ async function start() {
   el("language").value = lang;
   message("notice", t("overview.loading"));
   try {
+    const access = await api("access");
+    if (!access.signed_in) return showAccess(access);  // Google's code waits until the visitor has signed in.
+    el("signOut").hidden = false;
     if (returning && back.get("code")) {
       message("notice", t("start.finishing"));
       try { setupState = await api("code", {code: back.get("code"), state: back.get("state")}); }
@@ -960,7 +1035,9 @@ async function start() {
     } else if (returning) note = [t("start.noConsent"), true];
     setupState = setupState || await api("setup");
     el("openSetup").hidden = false;
-    if (returning || !setupState.linked || !setupState.cameras) showSetup(note);
+    const finished = returning;
+    returning = false;
+    if (finished || !setupState.linked || !setupState.cameras) showSetup(note);
     else await showOverview();
     message("notice");
   } catch (e) { message("notice", e.message, true); }

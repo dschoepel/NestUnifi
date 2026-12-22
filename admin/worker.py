@@ -24,6 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves the script directory out
+import access
 import cast
 import google_api
 import mixer
@@ -1138,7 +1139,8 @@ def diagnose():
 
 
 def backup():
-    """Everything needed to move to another system, Google link included."""
+    """Everything needed to move to another system, Google link included. The admin password stays behind: whoever
+    restores this has already chosen one there."""
     return {"nestunifi": 1, "version": VERSION,
             "files": {name: read(path) for name, (path, _) in BACKUP.items() if path.exists()}}
 
@@ -1224,6 +1226,11 @@ def restore(req):
 
 def dispatch(req):
     action = req.get("action")
+    if action in access.ACTIONS:
+        try:
+            return access.handle(action, req)
+        except access.Refused as exc:
+            raise Problem(str(exc))
     if action == "list":
         return status()
     if action == "discover":
@@ -1283,6 +1290,7 @@ if __name__ == "__main__":
     CONTROL.parent.mkdir(mode=0o711, exist_ok=True)
     CONTROL.parent.chmod(0o711)
     CONTROL.unlink(missing_ok=True)
+    access.start()
     threading.Thread(target=watch, daemon=True).start()
     with socketserver.UnixStreamServer(str(CONTROL), Request) as server:
         os.chown(CONTROL, 10004, 10004)

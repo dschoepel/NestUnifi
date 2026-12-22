@@ -5,11 +5,13 @@ import json
 import socketserver
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import access
 import web
 
 
@@ -38,20 +40,88 @@ class Routes(unittest.TestCase):
         self.host = "127.0.0.1:%d" % self.servers[1].server_address[1]
         self.browser = {"Origin": "http://" + self.host, "X-NestUnifi": "1", "Content-Type": "application/json"}
         Worker.seen.clear()
+        published = Path(tmp.name) / "access.json"
+        self.publish = lambda **known: published.write_text(json.dumps(
+            {"claimed": True, "ready": True, "sessions": {access.digest(k): v for k, v in known.items()}}))
+        self.publish(t0ken=time.time() + access.LIFETIME)
+        for mock in (patch.object(access, "PUBLISHED", published), patch.object(web, "PAUSE", 0)):
+            mock.start()
+            self.addCleanup(mock.stop)
+        self.cookie = "nestunifi-80=t0ken"
 
     def request(self, method, path, body=None, **headers):
         conn = http.client.HTTPConnection(self.host, timeout=5)
         self.addCleanup(conn.close)
+        if self.cookie:
+            headers.setdefault("Cookie", self.cookie)
         conn.request(method, path, body, headers)
         self.answer = conn.getresponse()
         return self.answer.status, self.answer.read()
 
-    def test_the_page_has_no_password_and_sets_no_cookie(self):
-        self.assertEqual(self.request("POST", "/api/list", "{}", **self.browser), (200, b'{"linked": false}'))
-        self.assertIsNone(self.answer.getheader("Set-Cookie"))
-        for gone in ("auth", "claim", "login", "logout"):
-            self.assertEqual(self.request("POST", "/api/" + gone, "{}", **self.browser)[0], 404, gone)
-        self.assertEqual(Worker.seen, [{"action": "list", "origin": "http://" + self.host}])
+    def post(self, action, /, **body):
+        status, data = self.request("POST", "/api/" + action, json.dumps(body), **self.browser)
+        return status, json.loads(data)
+
+    def test_without_a_session_only_the_sign_in_answers(self):
+        for cookie in (None, "nestunifi-80=", "nestunifi-80=other", "other=t0ken", "nestunifi-80=" + access.digest("t0ken")):
+            self.cookie = cookie
+            for action in web.ACTIONS:
+                self.assertEqual(self.post(action)[0], 401, (cookie, action))
+            for path in ("/live/cam-a/index.m3u8", "/snapshot/7.jpg"):
+                self.assertEqual(self.request("GET", path)[0], 401, (cookie, path))
+            self.assertEqual(self.post("access"), (200, {"claimed": True, "ready": True, "signed_in": False}))
+        for path in ("/", "/app.js", "/oauth2callback?code=x"):
+            self.assertEqual(self.request("GET", path)[0], 200)
+        self.assertEqual(self.post("renew")[0], 404)  # Between web.py and the worker only.
+        self.assertEqual(Worker.seen, [])
+
+    def test_an_ended_session_or_a_missing_list_lets_nobody_in(self):
+        self.assertEqual(self.post("list")[0], 200)
+        self.publish(t0ken=time.time() - 1)
+        self.assertEqual(self.post("list")[0], 401)
+        access.PUBLISHED.unlink()
+        self.assertEqual(self.post("list")[0], 401)
+        self.assertEqual(self.post("access")[0], 503)
+
+    def test_other_cookies_on_this_address_do_not_get_in_the_way(self):
+        others = "; ".join('app%d={"a": "b c"}' % n for n in range(60))
+        self.cookie = others + '; bad name="; nestunifi-9000=old; nestunifi-80=t0ken; ' + others
+        self.assertEqual(self.post("list")[0], 200)
+
+    def test_the_token_leaves_only_as_a_cookie(self):
+        self.cookie = None
+        port = self.host.rsplit(":", 1)[1]
+        with patch.object(web, "ask", side_effect=lambda _: {"ok": True, "result": {"token": "n3w"}}) as ask:
+            self.assertEqual(self.post("login", user="admin", password="p", sessions=["x"], action="backup"), (200, {}))
+            ask.assert_called_once_with({"user": "admin", "password": "p", "new": None, "action": "login"})
+            self.assertEqual(self.answer.getheader("Set-Cookie"),
+                             "nestunifi-%s=n3w; Max-Age=2592000; Path=/; HttpOnly; SameSite=Strict" % port)
+            self.browser["Origin"] = "https://" + self.host
+            self.post("claim")
+            self.assertEqual(self.answer.getheader("Set-Cookie"),
+                             "nestunifi-s%s=n3w; Max-Age=2592000; Path=/; HttpOnly; SameSite=Strict; Secure" % port)
+        with patch.object(web, "ask", return_value={"ok": True, "result": {"initial": True}}):
+            self.assertEqual(self.post("login"), (200, {"initial": True}))
+            self.assertIsNone(self.answer.getheader("Set-Cookie"))
+        with patch.object(web, "ask", return_value={"ok": False, "error": "Onjuiste gebruikersnaam of onjuist wachtwoord."}):
+            status, answer = self.post("login")
+            self.assertEqual((status, answer["code"]), (409, "wrongPassword"))
+            self.assertIsNone(self.answer.getheader("Set-Cookie"))
+
+    def test_signing_out_ends_the_sessions_of_this_browser(self):
+        self.assertEqual(self.post("logout", sessions=["another"]), (200, {}))
+        self.assertIn("=; Max-Age=0;", self.answer.getheader("Set-Cookie"))
+        self.assertEqual(Worker.seen, [{"sessions": [access.digest("t0ken")], "action": "logout"}])
+
+    def test_a_visit_renews_the_session_once_a_day(self):
+        self.assertTrue(self.post("access")[1]["signed_in"])
+        self.assertEqual(Worker.seen, [])
+        self.publish(t0ken=time.time() + access.LIFETIME - 90000)
+        self.assertTrue(self.post("access")[1]["signed_in"])
+        self.assertEqual(Worker.seen, [{"action": "renew", "sessions": [access.digest("t0ken")]}])
+        self.assertIn("=t0ken; Max-Age=2592000;", self.answer.getheader("Set-Cookie"))
+        with patch.object(web, "ask", side_effect=OSError):  # A busy worker does not end the visit.
+            self.assertTrue(self.post("access")[1]["signed_in"])
 
     def test_google_return_address_serves_the_page(self):
         page = self.request("GET", "/")[1]
@@ -124,6 +194,7 @@ class Routes(unittest.TestCase):
         self.assertEqual(web.held_back(streams), streams)
 
     def test_live_video_comes_from_the_media_server_with_its_key(self):
+        # Also shows that a cast device, which has no cookie, still gets its stream.
         class Media(http.server.BaseHTTPRequestHandler):
             asked = []
 
@@ -149,6 +220,7 @@ class Routes(unittest.TestCase):
             self.assertEqual(self.request("GET", "/live/mixer/index.m3u8")[0], 404)
             # A cast device reads the same stream at an address with a key. Only there may any website read it.
             self.assertIsNone(self.answer.getheader("Access-Control-Allow-Origin"))
+            self.cookie = None
             self.assertEqual(self.request("GET", "/cast/cam-a/%s/index.m3u8" % web.cast_key("cam-a")), (200, b"#EXTM3U\n"))
             self.assertEqual(self.answer.getheader("Access-Control-Allow-Origin"), "*")
             self.assertEqual(self.request("GET", "/cast/cam-a/%s/index.m3u8" % web.cast_key("cam-b"))[0], 404)

@@ -7,6 +7,7 @@ import re
 import socket
 import socketserver
 import sys
+import time
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler
@@ -14,6 +15,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves the script directory out
+import access
 from errors import failure
 
 ASSETS = Path(__file__).resolve().parent
@@ -24,6 +26,9 @@ MEDIA_KEY = os.environ.get("NESTUNIFI_HLS_KEY", "")
 NAMES = {name.strip().lower() for name in os.environ.get("NESTUNIFI_HOSTNAMES", "").split(",") if name.strip()}
 ACTIONS = {"list", "discover", "test", "rename", "add", "profile", "password", "remove", "pause", "view", "motiontest", "mix", "mixadd",
            "castlist", "cast", "caststop", "setup", "client", "project", "consent", "code", "backup", "restore", "notify", "notifytest", "diagnose"}
+# What a visitor can do without having signed in. See access.py.
+OPEN = {"access", "claim", "login", "logout"}
+PAUSE = 1.0  # Seconds a wrong password waits for its answer.
 # Google returns the browser to /oauth2callback with the code in the query. The page itself hands it in.
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/oauth2callback": ("index.html", "text/html; charset=utf-8"),
           "/app.css": ("app.css", "text/css"), "/app.js": ("app.js", "text/javascript")}
@@ -64,16 +69,29 @@ def held_back(playlist, hold=6.0):
     return "\n".join(lines[:ends[keep - 1] + 1]).encode() + b"\n"
 
 
+def ask(message, timeout=200):
+    """The worker's answer to a request."""
+    with socket.socket(socket.AF_UNIX) as conn:
+        conn.settimeout(timeout)
+        conn.connect(CONTROL)
+        conn.sendall(json.dumps(message).encode()+b"\n")
+        conn.shutdown(socket.SHUT_WR)
+        with conn.makefile("rb") as incoming:
+            return json.loads(incoming.readline(256*1024))
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "NestUnifi"
 
     def log_message(self, *args):
         pass
 
-    def reply(self, status, data=b"", mime="application/json", shared=False):
+    def reply(self, status, data=b"", mime="application/json", shared=False, cookie=None):
         if not isinstance(data, bytes):
             data = json.dumps(data).encode()
         self.send_response(status)
+        if cookie is not None:
+            self.send_header("Set-Cookie", cookie)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
@@ -86,12 +104,12 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def local(self):
-        """The page has no password of its own. It answers visitors that are not on the public internet (the home
-        network, a VPN, this system itself) and that address the page by IP or by a listed name. Whoever puts it
-        behind a reverse proxy puts the sign-in there, for example Cloudflare Access.
+        """A first barrier before the sign-in: visitors that are not on the public internet (the home network, a
+        VPN, this system itself) and that address the page by IP or by a listed name.
 
         A page elsewhere on the web can point a host name of its own at this address and reach it through the
-        visitor's browser. Such a request carries that name, so an unknown name is refused.
+        visitor's browser. Such a request carries that name, so an unknown name is refused. Behind a reverse proxy
+        every visitor has the proxy's address, so this check is never the only protection.
         """
         host = urlsplit("//" + self.headers.get("Host", "")).hostname or ""
         try:
@@ -100,6 +118,65 @@ class Handler(BaseHTTPRequestHandler):
             if host != "localhost" and host not in NAMES:
                 return False
         return not ipaddress.ip_address(self.client_address[0]).is_global
+
+    def cookie(self, value, lifetime):
+        """The session cookie has a name of its own for each scheme and port. Browsers share cookies between the
+        ports of an address, and never let a page over http replace a Secure cookie. With one name, a second
+        NestUnifi on this system or an earlier visit over https would end this session, or keep it from starting."""
+        origin = urlsplit(self.headers.get("Origin") or "")
+        secure = origin.scheme == "https"
+        return "nestunifi-%s%d=%s; Max-Age=%d; Path=/; HttpOnly; SameSite=Strict%s" % (
+            "s" if secure else "", origin.port or (443 if secure else 80), value, lifetime, "; Secure" if secure else "")
+
+    def sessions(self):
+        """This browser's sessions that have not ended: the token of each, with its hash and the moment it ends.
+
+        Browsers also send the cookies of other apps on this address, whatever their port. Python's cookie parser
+        drops everything after a value it cannot read, so only our own pairs are looked up. The value is the secret;
+        any of our names may carry it. Without the worker's list nobody is signed in."""
+        try:
+            known = access.published()[1]
+        except (OSError, ValueError, KeyError, TypeError):
+            return {}
+        found = {}
+        for pair in ";".join(self.headers.get_all("Cookie") or []).split(";"):
+            name, _, token = pair.strip().partition("=")
+            if name.startswith("nestunifi-"):
+                name = access.digest(token)
+                if known.get(name, 0) > time.time():
+                    found[token] = (name, known[name])
+        return found
+
+    def sign_in(self, action, body):
+        """The actions around a session. The token goes to the browser only as a cookie that scripts cannot read."""
+        mine = self.sessions()
+        if action == "access":
+            try:
+                state = access.published()[0]
+            except (OSError, ValueError, KeyError, TypeError):
+                return self.reply(503, failure("De beheerservice is niet bereikbaar. Vernieuw het overzicht."))
+            cookie = None
+            for token, (name, ends) in list(mine.items())[:1]:
+                if ends - time.time() < access.LIFETIME - 86400:  # A visit makes the session last again, once a day.
+                    try:
+                        if ask({"action": "renew", "sessions": [name]}, 3)["ok"]:
+                            cookie = self.cookie(token, access.LIFETIME)
+                    except (ValueError, OSError):
+                        pass  # The worker is busy. The next visit tries again.
+            return self.reply(200, dict(state, signed_in=bool(mine)), cookie=cookie)
+        fields = {"sessions": [name for name, _ in mine.values()]} if action == "logout" else {
+            k: body.get(k) for k in ("user", "password", "new")}
+        try:
+            response = ask(dict(fields, action=action))
+        except (ValueError, OSError):
+            return self.reply(503, failure("De beheerservice is niet bereikbaar. Vernieuw het overzicht."))
+        if not response["ok"]:
+            time.sleep(PAUSE)
+            return self.reply(409, failure(response["error"]))
+        if action == "logout":
+            return self.reply(200, {}, cookie=self.cookie("", 0))
+        token = response["result"].pop("token", None)
+        self.reply(200, response["result"], cookie=token and self.cookie(token, access.LIFETIME))
 
     def refuse(self):
         # A page without the dictionaries, so it says it in both languages.
@@ -136,6 +213,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.refuse()
         match = LIVE.fullmatch(self.path)
         if match:
+            if not self.sessions():
+                return self.reply(401, {})
             return self.video(match[1], match[2])
         match = CAST.fullmatch(self.path)
         if match:
@@ -144,6 +223,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.video(match[1], match[3], True)
         match = STILL.fullmatch(self.path)
         if match and int(match[1]) <= 254:
+            if not self.sessions():
+                return self.reply(401, {})
             return self.still(int(match[1]))
         path = urlsplit(self.path).path
         if path not in STATIC or (path != self.path and path != "/oauth2callback"):
@@ -169,16 +250,14 @@ class Handler(BaseHTTPRequestHandler):
         except (TypeError, ValueError):
             return self.reply(400, {})
         action = self.path.removeprefix("/api/")
-        if self.path != "/api/"+action or action not in ACTIONS:
+        if self.path != "/api/"+action or action not in ACTIONS | OPEN:
             return self.reply(404, {})
+        if action in OPEN:
+            return self.sign_in(action, body)
+        if not self.sessions():
+            return self.reply(401, failure("Meld je aan om verder te gaan."))
         try:
-            with socket.socket(socket.AF_UNIX) as conn:
-                conn.settimeout(200)
-                conn.connect(CONTROL)
-                conn.sendall(json.dumps(dict(body, action=action, origin=self.headers["Origin"])).encode()+b"\n")
-                conn.shutdown(socket.SHUT_WR)
-                with conn.makefile("rb") as incoming:
-                    response = json.loads(incoming.readline(256*1024))
+            response = ask(dict(body, action=action, origin=self.headers["Origin"]))
         except (ValueError, OSError):
             return self.reply(503, failure("De beheerservice is niet bereikbaar. Vernieuw het overzicht."))
         if not response["ok"]:

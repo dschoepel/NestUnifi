@@ -244,6 +244,8 @@ def loop():
     Path("/run/endpoints").chmod(0o711)
     EVENTS.parent.mkdir(mode=0o700, exist_ok=True)
     os.chown(EVENTS.parent, 10001, 10001)
+    # Only the worker gets the initial password: every other service runs with less trust.
+    first_account = {k: os.environ.pop(k, "") for k in ("NESTUNIFI_ADMIN_USER", "NESTUNIFI_ADMIN_PASSWORD")}
     bridge = media = web = worker = None
     cams = {}
     prior_status = prior_source = bridge_version = None
@@ -253,7 +255,7 @@ def loop():
         while not stopping:
             # The worker writes the configuration of a new installation before anything else can start.
             if worker is None or worker.poll() is not None:
-                worker = spawn(["python3", "-IB", "/app/worker.py"])
+                worker = spawn(["python3", "-IB", "/app/worker.py"], env=dict(os.environ, **first_account))
             if not (BRIDGE.exists() and MEDIA.exists() and SOURCE.exists()):
                 time.sleep(1)
                 continue

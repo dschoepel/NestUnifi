@@ -2,7 +2,7 @@
 
 Those messages are written in Dutch, where they are raised. The page shows them in the visitor's language by
 looking up "error." + code, with the parameters filled in. A message without a code here is shown as it is.
-test_errors finds every message raised in worker.py and google_api.py and checks that it has a pattern below.
+test_errors finds every message raised in worker.py, google_api.py and access.py and checks that it has a pattern below.
 """
 import re
 
@@ -89,6 +89,15 @@ PATTERNS = [(code, re.compile(pattern, re.S)) for code, pattern in [
     ("notBackup", r"Dit bestand is geen back-up van NestUnifi\."),
     ("restoreNeedsEmpty", r"Terugzetten kan alleen op een installatie zonder camera's\."),
     ("backupDamaged", r"Deze back-up is onvolledig of beschadigd\."),
+    # Signing in (access.Refused, and web.py without a session).
+    ("signInNeeded", r"Meld je aan om verder te gaan\."),
+    ("wrongPassword", r"Onjuiste gebruikersnaam of onjuist wachtwoord\."),
+    ("adminPasswordInvalid", r"Kies een wachtwoord van 10 tot 128 tekens\."),
+    ("alreadyClaimed", r"Er is al een beheerwachtwoord ingesteld\. Meld je daarmee aan\."),
+    ("initialReused", r"Kies een ander wachtwoord dan het beginwachtwoord\."),
+    ("noInitialPassword", r"Er is nog geen beginwachtwoord ingesteld\. "
+                          r"Zet NESTUNIFI_ADMIN_PASSWORD in \.env en start NestUnifi opnieuw\."),
+    ("tooManyAttempts", r"Te veel pogingen\. Probeer het over (?P<seconds>\d+) seconden opnieuw\."),
     # Requests, and the messages web.py and the worker give themselves.
     ("unknownAction", r"Onbekende actie\."),
     ("requestTooLarge", r"Verzoek is te groot\."),

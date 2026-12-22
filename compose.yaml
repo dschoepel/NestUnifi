@@ -12,6 +12,9 @@ services:
     security_opt: [no-new-privileges:true]
     environment:
       NESTUNIFI_HOSTNAMES: ${NESTUNIFI_HOSTNAMES:-}
+      # For the first sign-in to the admin page only. You then choose a password of your own.
+      NESTUNIFI_ADMIN_USER: ${NESTUNIFI_ADMIN_USER:-admin}
+      NESTUNIFI_ADMIN_PASSWORD: ${NESTUNIFI_ADMIN_PASSWORD:-}
     tmpfs:
       - /run:rw,noexec,nosuid,nodev,mode=0755
       - /tmp:rw,noexec,nosuid,nodev,mode=1777

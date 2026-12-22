@@ -44,11 +44,16 @@ The script finds the network interface, downloads NestUnifi and starts it. At th
 the admin page, for example `http://192.168.1.10:8780/`. Open that address in your browser. The page takes you
 through linking Google and adding your cameras in five steps.
 
+The page first asks you to sign in. The script put a username and an initial password in `.env`, as
+`NESTUNIFI_ADMIN_USER` and `NESTUNIFI_ADMIN_PASSWORD`. Sign in with those once, and the page has you choose a
+password of your own.
+
 Prefer to do it by hand, or through your NAS's management screen? Create a `.env` file next to `compose.yaml`
-with the name of your wired interface, and start the project:
+with the name of your wired interface and an initial password you make up, and start the project:
 
 ```sh
 echo "NESTUNIFI_LAN_INTERFACE=eth0" > .env
+echo "NESTUNIFI_ADMIN_PASSWORD=choose-something" >> .env
 docker compose up -d
 ```
 
@@ -59,16 +64,24 @@ You'll find the interface name with `ip -4 route show default`, after the word `
 | Name | Meaning | Default |
 | --- | --- | --- |
 | `NESTUNIFI_LAN_INTERFACE` | This system's wired network interface | filled in by `install.sh` |
+| `NESTUNIFI_ADMIN_USER` | Username for the admin page | `admin` |
+| `NESTUNIFI_ADMIN_PASSWORD` | Initial password, for the first sign-in only. Use letters, digits and dashes | filled in by `install.sh` |
 | `NESTUNIFI_PORT` | Port of the admin page | `8780` |
 | `NESTUNIFI_HOSTNAMES` | Host names you open the page with, separated by commas | empty: only by IP address |
 | `NESTUNIFI_IMAGE` | The image to start, for example a fixed version such as `ghcr.io/rvbcrs/nestunifi:2026.11.25` | `ghcr.io/rvbcrs/nestunifi:latest` |
 
 ## Good to know
 
-- **No password on the admin page.** Anyone on your home network can open it, watch your cameras and change
-  settings. It refuses visitors from outside your network, so don't open the port in your router. To reach the
-  page from outside, put it behind a service that asks for a sign-in itself, such as Cloudflare Access, and add
-  that host name to `NESTUNIFI_HOSTNAMES`.
+- **Signing in.** The admin page, live video and snapshots need your username and password. A browser stays
+  signed in until you haven't used the page for 30 days, or until you sign out. The initial password from `.env`
+  stops working once you've chosen your own. After five wrong attempts, everyone has to wait a minute.
+- **Forgot your password?** Run `docker exec nestunifi python3 -IB /app/access.py reset` on the system NestUnifi
+  runs on. That signs out every browser, and the username and initial password from `.env` work again for one
+  sign-in. Your cameras and settings stay as they are.
+- **Only from your own network.** The page also refuses visitors from outside your network, so don't open the
+  port in your router. To reach the page from outside, or over https, put it behind a reverse proxy and add that
+  host name to `NESTUNIFI_HOSTNAMES`. A proxy that asks for a sign-in of its own has to let `/cast/` through, or
+  casting stops working: a TV can't sign in.
 - **Fixed addresses.** Each camera requests its own address from your router, and asks for the same one again
   after a restart. Most routers hand it back, so Protect finds the cameras again. To be sure, reserve the
   addresses in your router as well.
@@ -81,7 +94,8 @@ You'll find the interface name with `ip -4 route show default`, after the word `
   and share it with no one.
 - **Backing up and moving.** Under the gear icon on the admin page you download a backup of your settings and
   the Google link. On a new system, restore it there before adding cameras. Turn NestUnifi off on the old system
-  first: both would use the same network addresses.
+  first: both would use the same network addresses. The admin password isn't in the backup: the new system has
+  its own.
 - **Notifications.** Protect only knows about motion from these cameras. Under the gear icon, enter the address
   of a webhook of your own, for example an automation in Home Assistant, and NestUnifi sends it a JSON message
   when the doorbell rings, when a person is seen, or when something goes wrong: the Google link, the event
@@ -99,8 +113,9 @@ You'll find the interface name with `ip -4 route show default`, after the word `
 - **Reporting a problem.** Under the gear icon you download a diagnostics file with the version, the state of
   each component and the latest log lines. Passwords and keys aren't in it; your cameras' names and network
   addresses are.
-- **Updating:** run `sh install.sh` again. It fetches the newest version; your settings stay. The admin page tells
-  you when a new version is out. For that, NestUnifi fetches the list of versions from `ghcr.io` once a day.
+- **Updating:** run `sh install.sh` again. It fetches the newest version; your settings stay. Coming from a version
+  without a sign-in? Replace `compose.yaml` and `install.sh` with the newest ones first. The admin page tells you
+  when a new version is out. For that, NestUnifi fetches the list of versions from `ghcr.io` once a day.
 
 ## Building it yourself
 

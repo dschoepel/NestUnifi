@@ -723,3 +723,11 @@ video {
     padding-left: 16px;
   }
 }
+.access {
+  max-width: 460px;
+  padding: 6px 20px 20px;
+}
+.access code {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

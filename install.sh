@@ -28,6 +28,19 @@ if ! grep -q '^NESTUNIFI_LAN_INTERFACE=' .env 2>/dev/null; then
     say "Network interface: $lan (saved in .env)" "Netwerkinterface: $lan (vastgelegd in .env)"
 fi
 
+# The first sign-in to the admin page needs an initial password. The page then asks for one of your own.
+if ! grep -q '^NESTUNIFI_ADMIN_PASSWORD=.' .env; then
+    chmod 600 .env
+    [ -z "$(tail -c 1 .env)" ] || echo >> .env  # An edited file may lack its last line end.
+    first=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
+    grep -q '^NESTUNIFI_ADMIN_USER=.' .env || echo "NESTUNIFI_ADMIN_USER=admin" >> .env
+    echo "NESTUNIFI_ADMIN_PASSWORD=$first" >> .env
+fi
+
+grep -q NESTUNIFI_ADMIN_PASSWORD compose.yaml || say \
+    "This compose.yaml is from an older version and doesn't pass on the initial password. Replace it with the newest one and run this script again." \
+    "Deze compose.yaml is van een oudere versie en geeft het beginwachtwoord niet door. Vervang hem door de nieuwste en draai dit script opnieuw." >&2
+
 # Running this script again also updates NestUnifi to the newest published version.
 docker compose pull || say "Downloading failed. If a version is already on this system, NestUnifi starts with that one." \
     "Downloaden is niet gelukt. Staat er al een versie op dit systeem, dan start NestUnifi daarmee." >&2
@@ -37,3 +50,5 @@ port=$(sed -n 's/^NESTUNIFI_PORT=//p' .env | tail -n 1)
 address=$(ip -4 route get 1.1.1.1 | field src)
 say "NestUnifi is running. Open http://${address:-<this system's IP address>}:${port:-8780}/ to set it up." \
     "NestUnifi draait. Open http://${address:-<IP-adres van dit systeem>}:${port:-8780}/ om het in te stellen."
+say "First sign-in: use NESTUNIFI_ADMIN_USER and NESTUNIFI_ADMIN_PASSWORD from .env, then choose your own password." \
+    "Eerste keer aanmelden: gebruik NESTUNIFI_ADMIN_USER en NESTUNIFI_ADMIN_PASSWORD uit .env en kies daarna je eigen wachtwoord."

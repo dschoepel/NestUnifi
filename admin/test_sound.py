@@ -59,7 +59,7 @@ class Relay(unittest.TestCase):
             conn = sound.Connection.__new__(sound.Connection)
             conn.sock, conn.data = ours, b""
             conns.append(conn)
-        got = []
+        got, said = [], []
         reader = threading.Thread(target=lambda: got.extend(packets(ends[1][1])))
         reader.start()
 
@@ -70,9 +70,11 @@ class Relay(unittest.TestCase):
                 time.sleep(0.02)
                 ends[0][1].sendall(frame[500:] + b"$\1\0\4RTCP")
             time.sleep(0.1)
+            said.append(ends[0][1].recv(4096))
             ends[0][1].close()
+        ends[0][1].settimeout(5)
         threading.Thread(target=play).start()
-        with self.assertRaises(sound.Broken):
+        with patch.object(sound, "ALIVE", 0.05), self.assertRaises(sound.Broken):
             sound.relay(*conns, Deaf())
         ends[1][0].close()
         reader.join(5)
@@ -86,6 +88,11 @@ class Relay(unittest.TestCase):
             self.assertEqual(int.from_bytes(packet[4:8], "big"), n * sound.PIECE)
             self.assertEqual(int.from_bytes(packet[2:4], "big"), (int.from_bytes(first[2:4], "big") + n) & 0xffff)
         self.assertEqual({c for c, _ in got}, {0, 2})
+        # The camera side hears from the relay now and then: without that the media server hangs up after a minute.
+        reports = [said[0][n:n + 12] for n in range(0, len(said[0]), 12)]
+        self.assertGreaterEqual(len(reports), 2)
+        for report in reports:
+            self.assertEqual(report[:8], b"$\1\0\x08\x80\xc9\0\1")
 
 
 class Pieces(unittest.TestCase):

@@ -6,9 +6,9 @@ The media server runs this while someone reads such a path:
 Someone on this system makes a test camera with sound, beside the camera itself, with:
     docker exec nestunifi python3 -IB /app/sound.py test "<name of the camera>"
 
-The video packets pass through as they are. The sound is converted, and there is always sound: silence takes its
-place while the camera gives none. So ffmpeg, which only decodes the sound, can stop, hang or start over without the
-video or the recorder noticing.
+The video packets pass through as they are, but in their right order. The sound is converted, and there is always sound:
+silence takes its place while the camera gives none. So ffmpeg, which only decodes the sound, can stop, hang or start
+over without the video or the recorder noticing.
 """
 import base64
 import json
@@ -33,6 +33,8 @@ SERVER = ("127.0.0.1", 8554)
 CONTROL = "/run/control/control.sock"
 READY = 5  # Sound waits until there are this many pieces, so a late packet leaves no hole.
 LATE = 15  # More than this and the sound would run behind the picture.
+PATIENCE = 0.5  # Seconds the video waits for a packet that was lost on the way and is sent again.
+FAR = 1000  # Packets. A larger jump in the numbers is a new start, not a packet that is early or late.
 ALIVE = 10  # Seconds between signs of life: the media server drops a viewer it has not heard from for a minute.
 
 
@@ -206,11 +208,53 @@ class Sound:
             self.process.wait()
 
 
+class Order:
+    """Video packets in the order of their numbers. A camera sends a lost packet again, so it comes after later ones.
+    Passed on like that, the picture's clock would run back."""
+    def __init__(self):
+        self.number, self.early = None, {}  # The number that comes next, and what is ahead of it with its arrival.
+
+    def add(self, packet, now):
+        """The packets that can go on now that this one is here."""
+        number = int.from_bytes(packet[2:4], "big")
+        ahead = 0 if self.number is None else (number - self.number) & 0xffff
+        if FAR < ahead < 0x10000 - FAR:
+            passed, self.number, self.early = self.sorted(), number, {}
+            return passed + self.add(packet, now)
+        if ahead <= FAR:  # Otherwise it is too late, or here for the second time.
+            self.early.setdefault(number, (now, packet))
+            if self.number is None:
+                self.number = number
+        return self.following()
+
+    def sorted(self):
+        return [self.early[n][1] for n in sorted(self.early, key=lambda n: (n - self.number) & 0xffff)]
+
+    def following(self):
+        passed = []
+        while self.number in self.early:
+            passed.append(self.early.pop(self.number)[1])
+            self.number = (self.number + 1) & 0xffff
+        return passed
+
+    def until(self):
+        """When the wait for a missing packet ends."""
+        return min(now for now, _ in self.early.values()) + PATIENCE if self.early else None
+
+    def overdue(self, now):
+        """What can go on because the packet before it is not coming any more."""
+        passed = []
+        while self.early and self.until() <= now:
+            self.number = min(self.early, key=lambda n: (n - self.number) & 0xffff)
+            passed += self.following()
+        return passed
+
+
 def relay(camera, target, sound):
     """Pass the packets on until the camera or the media server ends the connection."""
     source, serial, count, began = secrets.randbits(32), secrets.randbits(16), 0, None
     form = sound.form
-    length = form.samples / form.rate
+    length, order = form.samples / form.rate, Order()
     report, reported = b"$\1\0\x08" + struct.pack(">BBHI", 0x80, 201, 1, source), time.monotonic()
     while True:
         now = time.monotonic()
@@ -218,7 +262,8 @@ def relay(camera, target, sound):
         if now - reported >= ALIVE:  # An empty receiver report, which asks for no answer.
             camera.sock.sendall(report)
             reported = now
-        for _, packet in ((c, p) for c, p in camera.packets() if c == 0):
+        video = [packet for channel, one in camera.packets() if channel == 0 for packet in order.add(one, now)]
+        for packet in video + order.overdue(now):
             target.sock.sendall(b"$\0" + len(packet).to_bytes(2, "big") + packet)
             began = began or now  # Picture and sound start together: the media server times each by its first packet.
         while began and began + count * length <= now:
@@ -229,7 +274,8 @@ def relay(camera, target, sound):
             target.sock.sendall(b"$\2" + len(packet).to_bytes(2, "big") + packet)
             count += 1
         ready = [camera.sock, target.sock] + ([sound.process.stdout] if sound.process else [])
-        wait = max(0, began + count * length - time.monotonic()) if began else 1
+        due = [at for at in (began and began + count * length, order.until()) if at]
+        wait = max(0, min(due) - time.monotonic()) if due else 1
         for item in select.select(ready, [], [], wait)[0]:
             if item is camera.sock:
                 camera.more()

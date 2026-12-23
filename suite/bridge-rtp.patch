@@ -1,6 +1,6 @@
 --- a/internal/media/publisher.go
 +++ b/internal/media/publisher.go
-@@ -161,6 +161,13 @@
+@@ -161,6 +161,17 @@
  	}
  	if pkt == nil {
  		return p.fail(errors.New("RTP packet is nil"))
@@ -13,10 +13,14 @@
 +		return nil
  	}
  
++	// WebRTC header extensions mean nothing to an RTSP reader. With a damaged
++	// frame they crash the media server of UniFi Protect (GStreamer 1.26).
++	pkt.Extension, pkt.ExtensionProfile, pkt.Extensions = false, 0, nil
++
  	p.mu.Lock()
 --- a/internal/media/publisher_test.go
 +++ b/internal/media/publisher_test.go
-@@ -435,6 +435,22 @@
+@@ -435,6 +435,41 @@
  func TestNewPublisherRejectsOpaqueURL(t *testing.T) {
  	_, err := media.NewPublisher(config.Camera{Name: "Backyard"}, "rtsp:opaque")
  	require.Error(t, err)
@@ -36,6 +40,25 @@
 +	assert.EqualValues(t, 2, stats.Published)
 +	assert.EqualValues(t, 2, stats.Discarded)
 +	assert.Zero(t, stats.Failed)
++}
++
++func TestPublisherLeavesOutHeaderExtensions(t *testing.T) {
++	baseURL, cap := startTestRTSPServer(t)
++	p, err := media.NewPublisher(config.Camera{Name: "Patio"}, baseURL)
++	require.NoError(t, err)
++	t.Cleanup(func() { _ = p.Close() })
++
++	pkt := &rtp.Packet{Header: rtp.Header{PayloadType: 96, SequenceNumber: 7, Marker: true}, Payload: []byte{0x65, 0x01}}
++	require.NoError(t, pkt.SetExtension(3, []byte{0x12, 0x34}))
++	require.NoError(t, p.WriteRTP(videoTrack, pkt))
++	require.Eventually(t, func() bool { return len(cap.packets()) == 1 }, 2*time.Second, 10*time.Millisecond)
++
++	got := cap.packets()[0]
++	assert.False(t, got.Extension)
++	assert.Empty(t, got.Extensions)
++	assert.True(t, got.Marker)
++	assert.Equal(t, uint16(7), got.SequenceNumber)
++	assert.Equal(t, []byte{0x65, 0x01}, got.Payload)
  }
  
  func TestPublisherRejectsPayloadTypeChange(t *testing.T) {

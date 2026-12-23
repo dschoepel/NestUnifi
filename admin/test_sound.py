@@ -44,6 +44,10 @@ def packets(conn):
             data = data[size:]
 
 
+def video(number, size=1000):
+    return b"\x80\x60" + (number & 0xffff).to_bytes(2, "big") + bytes([number & 0xff]) * (size - 4)
+
+
 class Relay(unittest.TestCase):
     def test_video_is_found_in_the_description_whatever_its_place(self):
         lines, control = sound.video_part(SDP)
@@ -73,7 +77,7 @@ class Relay(unittest.TestCase):
 
         def play():
             for n in range(10):
-                frame = b"$\0" + (1000).to_bytes(2, "big") + bytes([n]) * 1000
+                frame = b"$\0" + (1000).to_bytes(2, "big") + video(n)
                 ends[0][1].sendall(frame[:500])  # A packet can arrive in two parts.
                 time.sleep(0.02)
                 ends[0][1].sendall(frame[500:] + b"$\1\0\4RTCP")
@@ -86,7 +90,7 @@ class Relay(unittest.TestCase):
             sound.relay(*conns, Deaf(form))
         ends[1][0].close()
         reader.join(5)
-        self.assertEqual([p for c, p in got if c == 0], [bytes([n]) * 1000 for n in range(10)])
+        self.assertEqual([p for c, p in got if c == 0], [video(n) for n in range(10)])
         heard = [p for c, p in got if c == 2]
         self.assertTrue(8 <= len(heard) <= 25, len(heard))  # About 50 a second.
         first = heard[0]
@@ -101,6 +105,40 @@ class Relay(unittest.TestCase):
         self.assertGreaterEqual(len(reports), 2)
         for report in reports:
             self.assertEqual(report[:8], b"$\1\0\x08\x80\xc9\0\1")
+
+
+class Order(unittest.TestCase):
+    def setUp(self):
+        self.order = sound.Order()
+
+    def give(self, *numbers, at=0.0):
+        return [int.from_bytes(p[2:4], "big") for n in numbers for p in self.order.add(video(n), at)]
+
+    def test_packets_in_order_pass_at_once_also_where_the_numbers_start_over(self):
+        self.assertEqual(self.give(65534), [65534])
+        self.assertEqual(self.give(65535, 65536, 65537), [65535, 0, 1])
+        self.assertIsNone(self.order.until())
+
+    def test_a_packet_sent_again_gets_its_place_back(self):
+        self.assertEqual(self.give(65533, 65535, 65537), [65533])
+        self.assertEqual(self.give(65534, at=0.1), [65534, 65535])
+        self.assertEqual(self.give(65536, at=0.2), [0, 1])
+        self.assertIsNone(self.order.until())
+
+    def test_a_lost_packet_holds_the_picture_up_only_shortly(self):
+        self.assertEqual(self.give(1, 3, 4), [1])
+        self.give(6, at=0.3)
+        self.assertEqual(self.order.until(), sound.PATIENCE)
+        self.assertEqual(self.order.overdue(sound.PATIENCE - 0.01), [])
+        self.assertEqual(self.order.overdue(sound.PATIENCE), [video(3), video(4)])
+        self.assertEqual(self.give(2, 3, 4), [])  # Too late, or for the second time.
+        self.assertEqual(self.order.overdue(0.3 + sound.PATIENCE), [video(6)])
+        self.assertEqual(self.give(7), [7])
+
+    def test_a_new_start_of_the_numbers_goes_on_at_once(self):
+        self.assertEqual(self.give(5000, 5002), [5000])
+        self.assertEqual(self.give(100, 101), [5002, 100, 101])
+        self.assertEqual(self.give(40000, 40001), [40000, 40001])
 
 
 class Pieces(unittest.TestCase):

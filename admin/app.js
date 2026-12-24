@@ -119,7 +119,7 @@ function journey(cam, state) {
   if (!seen.since && state.system.starting) return at("ok", "waiting", t("card.waitProtect"));
   if (!cam.online) return at("ok", "broken", t("card.offNetwork"), true);
   if (!seen.since) return at("ok", "broken", seen.last ? t("card.protectLeft", {time: when(seen.last * 1000)}) : t("card.protectMissing"), true);
-  return at("ok", "ok", !motion ? "" : motion.active ? t("card.motionNow") : !motion.listeners ? t("card.protectNoMotion")
+  return at("ok", "ok", !motion ? "" : motion.active ? t("card.motionNow") : !motion.listeners && !state.system.starting ? t("card.protectNoMotion")
     : motion.last ? t("card.motionAt", {time: when(motion.last)}) : t("card.motionNone"));
 }
 // Drawing a list again replaces its buttons. This gives the focus back to the button that had it.
@@ -143,12 +143,21 @@ function cardButton(cam, role, title, symbol, fn) {
   btn.append(icon(symbol));
   return btn;
 }
+// The latest image of each camera that has loaded, by its address. NestUnifi makes a new one when it is asked for, which
+// takes a few seconds. Until then an image of the last minute is shown.
+const pictures = new Map();
+function renewStill(still, moment) {
+  const {source} = still.dataset, next = new Image();
+  next.onload = () => { still.src = next.src; };
+  next.src = source + "?" + moment;
+}
 // The camera's latest image, which also opens the live view. Its text shows as long as there is no image.
 // A mix shows the images of its cameras, in the places they have in its picture.
 function picture(cam, opens = true) {
   const frame = make("div", undefined, "still");
   const parts = cam.parts ? cam.parts.map(name => devices.find(c => c.name === name)) : [cam];
-  frame.append(make("p", cam.paused ? t("card.paused") : t("card.noPicture")));
+  const label = make("p", cam.paused ? t("card.paused") : t("card.noPicture"));
+  frame.append(label);
   if (!cam.live) return frame;
   if (opens) {
     frame.classList.add("open");
@@ -159,12 +168,26 @@ function picture(cam, opens = true) {
     const still = make("img");
     still.alt = "";
     still.loading = "lazy";
-    still.onerror = () => { still.style.visibility = "hidden"; };
-    if (part && part.still && part.live) {
-      still.dataset.source = part.still;
-      still.src = part.still + "?" + stills;
-    } else still.style.visibility = "hidden";
+    still.style.visibility = "hidden";
     tiles.append(still);
+    if (!part || !part.still || !part.live) continue;
+    const source = still.dataset.source = part.still, newest = source + "?" + stills, kept = pictures.get(source);
+    label.textContent = t("card.loadingPicture");
+    const loaded = () => {
+      still.style.visibility = "";
+      label.hidden = true;
+      pictures.set(source, {image: still, src: still.src, at: Date.now()});  // Holding on to the image keeps it in memory.
+    };
+    still.onload = loaded;
+    still.onerror = () => {
+      still.style.visibility = "hidden";
+      label.textContent = t("card.noPicture");
+      label.hidden = false;
+    };
+    const recent = kept && Date.now() - kept.at < 60000;
+    still.src = recent ? kept.src : newest;
+    if (still.complete && still.naturalWidth) loaded();  // Already in memory: no moment of "loading".
+    if (recent && !kept.src.endsWith(newest)) renewStill(still, stills);
   }
   frame.append(tiles);
   return frame;
@@ -342,10 +365,8 @@ const inSight = () => !document.hidden && el("access").hidden && !el("modal").op
 setInterval(() => {
   if (!inSight()) return;
   const moment = stills = Date.now();  // One for all, so a camera that is also in a mix is fetched once.
-  for (const still of document.querySelectorAll("section:not([hidden]) .still img[data-source]")) {
-    const next = new Image();
-    next.onload = () => { still.src = next.src; still.style.visibility = ""; };
-    next.src = still.dataset.source + "?" + moment;
+  for (const still of document.querySelectorAll("main > section:not([hidden]) .still img[data-source]")) {
+    renewStill(still, moment);
   }
 }, 15000);
 // So does what the page says about them, on every page, because the menu counts the problems. What is in sight is drawn
@@ -1136,7 +1157,7 @@ function cameraLane(cam, state) {
       seen.drops && (seen.away === null ? t("system.lastLeft", {time: when(seen.last * 1000)})
         : t("system.lastAway", {time: when(seen.last * 1000), away: duration(seen.away)})),
       seen.interrupted && (seen.drops ? t("system.interrupted", {count: seen.interrupted}) : t("system.onlyInterrupted", {count: seen.interrupted})),
-      seen.since && cam.motion && !cam.motion.listeners && t("system.noListener")]));
+      seen.since && cam.motion && !cam.motion.listeners && !state.system.starting && t("system.noListener")]));
 }
 function renderSystem(state) {
   take(state);

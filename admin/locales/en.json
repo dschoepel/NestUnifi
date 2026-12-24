@@ -156,6 +156,7 @@
   "card.motionAt": "Last motion: {time}",
   "card.motionNone": "No motion reported yet",
   "card.noPicture": "No picture right now",
+  "card.loadingPicture": "Loading picture…",
   "card.line": "Nest: {nest}. Protect: {protect}.",
   "card.lineOk": "connected",
   "card.lineBroken": "not connected",

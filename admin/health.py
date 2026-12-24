@@ -66,7 +66,8 @@ class Recorders:
                 drops = [e for e in mine if not e["own"]]
                 since = self.since.get(stream)
                 cameras[stream] = {"since": since and int(since), "drops": len(drops), "interrupted": len(mine) - len(drops),
-                                   "last": int(drops[-1]["at"]) if drops else None, "away": drops[-1]["away"] if drops else None}
+                                   "last": int(drops[-1]["at"]) if drops else None, "away": drops[-1]["away"] if drops else None,
+                                   "repeated": repeated(drops, now)}
             for event in sorted((e for e in self.left if not e["own"]), key=lambda e: e["at"]):
                 if first is None or event["at"] - first > TOGETHER:
                     first = event["at"]
@@ -81,10 +82,10 @@ def starting(started, now):
     return started is not None and now - started < STARTUP
 
 
-def repeated(together, now):
-    """Whether recorders kept dropping several cameras at once, up to an hour after it last was so. That hour lets a
-    message wait until the problem has lasted, as with every other problem."""
-    times = [event["at"] for event in together]
+def repeated(events, now):
+    """Whether something, such as Protect dropping several cameras at once, kept happening, up to an hour after it last
+    was so. That hour lets a message wait until the problem has lasted, as with every other problem."""
+    times = [event["at"] for event in events]
     return any(last - first <= HOUR and now - last <= HOUR for first, last in zip(times, times[OFTEN - 1:]))
 
 

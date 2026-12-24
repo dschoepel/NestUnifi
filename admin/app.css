@@ -97,6 +97,16 @@ button {
   color: var(--muted);
   font-size: 16px;
 }
+.menu .count {
+  min-width: 22px;
+  padding: 0 6px;
+  border-radius: 11px;
+  background: var(--fault);
+  color: var(--on-action);
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 700;
+}
 .menu button:hover {
   background: var(--control);
   color: var(--text);
@@ -491,19 +501,155 @@ button.link:hover {
   font-size: 16px;
   font-weight: 400;
 }
-.facts {
-  display: grid;
-  grid-template-columns: minmax(110px, 170px) minmax(0, 1fr);
-  gap: 10px 20px;
-  margin: 14px 0 0;
+/* Health: what needs a look, then a row for each camera along the way of its video. */
+.problems {
+  list-style: none;
+  margin: 0 0 40px;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
 }
-.facts dt {
+.problems:empty {
+  display: none;
+}
+.problems li {
+  flex: 1 1 380px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 22px;
+  border-radius: 6px;
+  background: var(--panel);
+}
+.problems h2 {
+  max-width: 100%;
+  color: var(--fault);
+  font-size: 20px;
+  overflow-wrap: anywhere;
+}
+.problems p {
+  flex: 1;
+  max-width: 65ch;
+  margin: 0;
   color: var(--muted);
 }
-.facts dd {
-  margin: 0;
+.problems button {
+  margin-top: 8px;
 }
-.facts dd.attention {
+.lane {
+  display: grid;
+  grid-template-columns: 190px repeat(3, minmax(0, 1fr));
+  padding: 26px 0;
+  border-bottom: 1px solid var(--line);
+}
+.lane.places {
+  padding: 0;
+  border: 0;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.lane h2 {
+  font-size: 19px;
+  overflow-wrap: anywhere;
+}
+.lane > :first-child {
+  min-width: 0;
+  padding-right: 24px;
+}
+.who .still {
+  width: 136px;
+  margin-bottom: 10px;
+}
+.who .still p {
+  display: none;
+}
+.stretch {
+  min-width: 0;
+  padding: 12px 24px 0 0;
+  border-top: 3px solid var(--working);
+}
+.stretch.broken {
+  border-color: var(--fault);
+}
+.stretch.waiting {
+  border-top-style: dashed;
+  border-color: #7d6a98;
+}
+.stretch p {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 15px;
+}
+.stretch .state {
+  margin: 0;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+}
+.stretch.broken .state {
+  color: var(--fault);
+}
+/* For a screen reader the place is always there. */
+.place {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.moments {
+  margin-top: 12px;
+}
+.moments div:first-child {
+  position: relative;
+  height: 20px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--field);
+}
+.moments i {
+  position: absolute;
+  top: 0;
+  width: 4px;
+  height: 20px;
+  margin-left: -4px;
+  border-radius: 2px;
+  background: var(--muted);
+}
+.broken .moments i {
+  background: var(--fault);
+}
+.moments div:last-child {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.diagnose {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 40px;
+  padding-top: 28px;
+}
+.diagnose div {
+  flex: 1 1 280px;
+  max-width: 700px;
+}
+.diagnose h2 {
+  font-size: 20px;
+}
+.diagnose p {
+  margin: 6px 0 0;
+  color: var(--muted);
+}
+.diagnose .message.error {
   color: var(--fault);
 }
 .steps {
@@ -690,6 +836,26 @@ video {
     width: 100%;
   }
 }
+@media (max-width: 800px) {
+  .lane {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 16px;
+  }
+  .lane.places {
+    display: none;
+  }
+  .lane > * {
+    padding-right: 0;
+  }
+  .place {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+    color: var(--muted);
+    font-size: 15px;
+  }
+}
 @media (max-width: 700px) {
   #devices {
     grid-template-columns: minmax(0, 1fr);
@@ -719,13 +885,6 @@ video {
   .step-body {
     padding: 0 18px 18px;
   }
-  .facts {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-  }
-  .facts dd {
-    margin-bottom: 14px;
-  }
 }
 @media (max-width: 480px) {
   .bar {
@@ -744,6 +903,13 @@ video {
   select.language {
     padding: 0 6px;
     font-size: 14px;
+  }
+}
+@media (max-width: 360px) {
+  .menu button {
+    padding: 0 8px;
+    gap: 5px;
+    font-size: 15px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

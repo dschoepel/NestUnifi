@@ -125,11 +125,12 @@ You'll find the interface name with `ip -4 route show default`, after the word `
   resume it. Its name, address and password are kept.
 - **Where is the problem?** Under each camera a line runs from Nest through NestUnifi to Protect. It breaks where the
   fault is, and the text below it says what is wrong. The page keeps itself up to date while it's open.
-- **Health.** The Health page tells more: for each camera whether Google's video
+- **Health.** The menu shows how many things need a look. The Health page says what to do about each, and tells more:
+  for each camera whether Google's video
   runs and how often Protect let go, and for NestUnifi itself its Google link, restarts and load. When
   Protect drops several cameras at once, the problem is most likely Protect. If that happens three times
   within an hour, the webhook's messages about problems tell you. The counts start over when the container does.
-- **Reporting a problem.** On the Setup page you download a diagnostics file with the version, the state of
+- **Reporting a problem.** At the bottom of the Health page you download a diagnostics file with the version, the state of
   each component and the latest log lines. It also counts, for the last 24 hours, how often Protect let go
   of each camera (`recorder`), and lists the moments it let go of several at once (`recorder_left_together`),
   which points to Protect itself. Passwords and keys aren't in it; your cameras' names and network

@@ -36,6 +36,7 @@ sessions = {}  # Per camera, by its name in the bridge: the state, since when th
 # What a camera service prints when the first recorder connection opens and when the last one closes.
 VIEWERS = re.compile(r"recorder connections: (\d+)")
 recorders = health.Recorders()
+STARTED = int(time.time())
 services = health.Services()
 GROUP = "239.255.255.250"
 stopping = False
@@ -358,7 +359,7 @@ def loop():
                       "idle":idle, "media":media.poll() is None, "web":web.poll() is None, "bridge_version":bridge_version,
                       "cameras":{k:{"online":c.online, "ip":c.address} for k,c in cams.items()},
                       "streams":{name:dict(entry) for name, entry in list(sessions.items())},
-                      "recorders":recorders.summary(time.time()), "services":services.summary()}
+                      "recorders":recorders.summary(time.time()), "services":services.summary(), "started":STARTED}
             if status != prior_status:
                 atomic(STATUS, json.dumps(status))
                 prior_status = status

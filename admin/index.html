@@ -67,11 +67,36 @@
               Five steps, one time. NestUnifi handles everything it can automatically.
             </p>
           </div>
-          <button class="quiet" id="setupClose" data-i18n="nav.toOverview" hidden>Back to overview</button>
+          <div class="toolbar">
+            <button class="quiet" id="openSystem" data-i18n="system.title" hidden>Health</button
+            ><button class="quiet" id="setupClose" data-i18n="nav.toOverview" hidden>Back to overview</button>
+          </div>
         </div>
         <ol id="steps" class="steps"></ol>
         <div id="backup" class="backup"></div>
         <div id="notify" class="backup" hidden></div>
+      </section>
+      <section id="system" hidden>
+        <div class="section-head">
+          <div>
+            <h1 data-i18n="system.title">Health</h1>
+            <p class="overview-status" id="systemPeriod"></p>
+          </div>
+          <div class="toolbar">
+            <button
+              class="quiet icon-button"
+              id="systemRefresh"
+              title="Refresh"
+              aria-label="Refresh"
+              data-i18n-title="system.refresh"
+              data-i18n-aria-label="system.refresh"
+            >
+              <img src="/assets/arrows-clockwise.svg" alt="" /></button
+            ><button class="quiet" id="systemClose" data-i18n="nav.toOverview">Back to overview</button>
+          </div>
+        </div>
+        <p id="systemNotice" class="message notice" role="status"></p>
+        <div id="systemParts"></div>
       </section>
       <section id="overview">
         <div class="section-head">

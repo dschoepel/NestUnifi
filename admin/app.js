@@ -764,7 +764,7 @@ function renderSetup(note) {
     }
     el("steps").append(item);
   });
-  el("setupClose").hidden = !(s.linked && s.cameras);
+  el("setupClose").hidden = el("openSystem").hidden = !(s.linked && s.cameras);
   renderBackup(s);
   renderNotify(s);
 }
@@ -916,15 +916,80 @@ function showMix() {
   el("overview").hidden = true;
   el("mix").hidden = false;
 }
+// How everything is doing: NestUnifi itself, then for each camera Google's side and the recorder's. What needs a look
+// stands out in color, and says so in words.
+function duration(seconds) {
+  return seconds < 120 ? t("system.seconds", {count: seconds}) : t("system.minutes", {count: Math.round(seconds / 60)});
+}
+function facts(title, rows) {
+  const box = make("div", undefined, "backup"), list = make("dl", undefined, "facts");
+  for (const [name, texts, attention] of rows) {
+    list.append(make("dt", name), make("dd", texts.filter(Boolean).join(" "), attention ? "attention" : undefined));
+  }
+  box.append(make("h2", title), list);
+  return box;
+}
+function cameraFacts(cam) {
+  if (cam.paused) return facts(cam.name, [[t("system.video"), [t("card.paused")]]]);
+  const seen = cam.recorder || {drops: 0, interrupted: 0}, rows = [];
+  rows.push([t("system.video"), [cam.live === null ? t("card.liveUnknown") : !cam.live ? t("card.noSource") : !cam.since ? t("card.live")
+    : cam.drops ? t("settings.sinceDrops", {time: when(cam.since * 1000), count: cam.drops}) : t("settings.sinceClean", {time: when(cam.since * 1000)})],
+  !cam.live || cam.drops]);
+  rows.push([t("system.recorder"), [
+    seen.since ? t("system.connected", {time: when(seen.since * 1000)}) : t("system.notConnected"),
+    seen.drops ? t("system.left", {count: seen.drops}) : t("system.neverLeft"),
+    seen.drops ? seen.away === null ? t("system.lastLeft", {time: when(seen.last * 1000)})
+      : t("system.lastAway", {time: when(seen.last * 1000), away: duration(seen.away)}) : "",
+    seen.interrupted ? t("system.interrupted", {count: seen.interrupted}) : ""], !seen.since || seen.drops]);
+  if (cam.sound === "on" || cam.sound === "silent") {
+    rows.push([t("system.sound"), [cam.sound === "on" ? t("settings.soundOn") : t("settings.soundSilent")], cam.sound === "silent"]);
+  }
+  if (cam.restarts || !cam.online) rows.push([t("system.virtual"), [cam.online ? "" : t("card.onvifOffline") + ".",
+    cam.restarts ? t("system.restarted", {count: cam.restarts}) : ""], true]);
+  return facts(cam.name, rows);
+}
+const parts = {bridge: "system.bridge", media: "system.media", worker: "system.worker", web: "system.web"};
+function renderSystem(state) {
+  lastState = state;
+  showBridge(state.bridge);
+  const {system, cameras} = state, {load, together} = system, problem = attention(state);
+  el("systemPeriod").textContent = system.started ? t("system.period", {time: when(system.started * 1000)}) : "";
+  const restarted = Object.keys(parts).filter(name => system.services[name]?.restarts);
+  const rows = [
+    [t("system.google"), [problem ? problem[0] : state.google ? t("system.googleFine") : t("system.googleNone")], problem || !state.google],
+    [t("system.together"), [together.length ? t("system.togetherCount", {count: together.length}) : t("system.togetherNone"),
+      together.length ? t("system.togetherLast", {time: when(together.at(-1).at * 1000), count: together.at(-1).cameras}) : "",
+      system.repeated ? t("system.repeated") : ""], together.length],
+    [t("system.services"), [state.bridge ? "" : t("overview.bridgeStopped") + ".", restarted.length ? "" : t("system.neverRestarted"),
+      ...restarted.map(name => t(parts[name]) + ": " + t("system.restarted", {count: system.services[name].restarts}))],
+    !state.bridge || restarted.length],
+    [t("system.load"), [load.cpu_percent_of_one_core === null ? "" : t("system.processor", {percent: Math.round(load.cpu_percent_of_one_core), cores: load.cores}),
+      load.memory_mb === null ? "" : t("system.memory", {size: load.memory_mb}),
+      load.cpu_percent_of_one_core === null && load.memory_mb === null ? t("system.loadUnknown") : ""], false]];
+  el("systemParts").replaceChildren(facts("NestUnifi", rows), ...cameras.map(cameraFacts));
+}
+async function showSystem() {
+  el("setup").hidden = true;
+  el("system").hidden = false;
+  el("systemRefresh").disabled = true;
+  message("systemNotice", el("systemParts").firstChild ? "" : t("system.loading"));
+  try {
+    renderSystem(await api("list"));
+    message("systemNotice");
+  } catch (e) { message("systemNotice", e.message, true); }
+  finally { el("systemRefresh").disabled = false; }
+}
+el("openSystem").onclick = el("systemRefresh").onclick = showSystem;
+el("systemClose").onclick = () => showOverview().catch(e => message("notice", e.message, true));
 el("openMix").onclick = showMix;
 el("mixClose").onclick = () => showOverview().catch(e => message("notice", e.message, true));
 function showSetup(note) {
-  el("overview").hidden = true;
+  el("overview").hidden = el("system").hidden = true;
   el("setup").hidden = false;
   renderSetup(note);
 }
 function showOverview() {
-  el("setup").hidden = el("mix").hidden = true;
+  el("setup").hidden = el("mix").hidden = el("system").hidden = true;
   el("overview").hidden = false;
   return refresh();
 }
@@ -957,6 +1022,7 @@ function switchLanguage(code) {
     renderSetup();
   }
   if (!el("mix").hidden) showMix();
+  if (!el("system").hidden && lastState) renderSystem(lastState);
   if (!el("access").hidden) showAccess(accessState);
 }
 el("language").onchange = () => switchLanguage(el("language").value);
@@ -966,7 +1032,7 @@ let accessState = {claimed: true, ready: true};
 function showAccess(state = {claimed: true, ready: true}) {
   accessState = state;
   setupState = undefined;
-  for (const id of ["setup", "overview", "mix", "bridge", "openSetup", "signOut"]) el(id).hidden = true;
+  for (const id of ["setup", "overview", "mix", "system", "bridge", "openSetup", "signOut"]) el(id).hidden = true;
   if (el("modal").open) el("modal").close();
   el("access").hidden = false;
   if (!state.claimed && !state.ready) {
@@ -1014,6 +1080,7 @@ function accessForm(title, hint, fields, help, action, fn) {
   if (fields.length) fields[0][1].focus();
 }
 async function enter() {
+  el("systemParts").replaceChildren();
   el("accessForm").replaceChildren(make("p", undefined, "message"));  // The password does not stay in the page.
   el("access").hidden = true;
   el("overview").hidden = false;

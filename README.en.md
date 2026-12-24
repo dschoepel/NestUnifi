@@ -121,6 +121,10 @@ You'll find the interface name with `ip -4 route show default`, after the word `
   black until it's back.
 - **Pausing.** A paused camera no longer asks Google for video and disappears from your network until you
   resume it. Its name, address and password are kept.
+- **Health.** Under the gear icon, choose Health to see where a problem is: for each camera whether Google's video
+  runs and how often your recorder let go, and for NestUnifi itself its Google link, restarts and load. When the
+  recorder drops several cameras at once, the problem is most likely the recorder. If that happens three times
+  within an hour, the webhook's messages about problems tell you. The counts start over when the container does.
 - **Reporting a problem.** Under the gear icon you download a diagnostics file with the version, the state of
   each component and the latest log lines. It also counts, for the last 24 hours, how often your recorder let go
   of each camera (`recorder`), and lists the moments it let go of several at once (`recorder_left_together`),

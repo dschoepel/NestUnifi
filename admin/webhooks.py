@@ -29,6 +29,8 @@ PATTERNS = [(code, re.compile(pattern, re.S)) for code, pattern in [
     ("eventsWork", r"Het meldingskanaal van Google werkt weer\."),
     ("noVideo", r"(?P<name>.+) geeft geen beeld\."),
     ("videoBack", r"(?P<name>.+) geeft weer beeld\."),
+    ("recorderRepeats", r"De recorder heeft binnen een uur minstens drie keer meerdere camera's tegelijk losgelaten\. "
+                        r"Het beeld van NestUnifi liep door, dus kijk naar de recorder zelf\."),
     ("update", r"NestUnifi (?P<version>.+) is beschikbaar\. Draai sh install\.sh opnieuw om bij te werken\."),
     # The message the owner sends to try the address.
     ("test", r"Dit is een testmelding van NestUnifi\."),

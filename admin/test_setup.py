@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import google_api
+import webhooks
 import worker
 
 ORIGIN = "https://nestunifi.example.com"
@@ -417,6 +418,14 @@ class Wizard(unittest.TestCase):
             problems = worker.health_problems()
             self.assertEqual(set(problems), {"update:2026.12.01", "camera:" + cam["uuid"], "events", "google"})
             self.assertEqual(problems["camera:" + cam["uuid"]], ("Tuin geeft geen beeld.", "Tuin geeft weer beeld."))
+            # A recorder that keeps dropping several cameras at once is reported like any other problem, once it lasts.
+            now, state = int(time.time()), worker.read(worker.STATE)
+            worker.replace(worker.STATE, dict(state, recorders={"together": [{"at": now - ago, "cameras": 2} for ago in (900, 600, 60)]}))
+            found, sent, seen_before = {"recorder": worker.health_problems()["recorder"]}, [], {}
+            for moment in (0, worker.HOLD - 1, worker.HOLD, worker.HOLD + 60):
+                worker.watch_health(seen_before, found, lambda *message: sent.append(message), moment)
+            self.assertEqual([(event, webhooks.translate(text, "en")) for event, _, text in sent],
+                             [("problem", webhooks.words("en")["event.recorderRepeats"])])
 
     def test_diagnostics_show_states_and_log_without_secrets(self):
         self.linked_with_camera()
@@ -426,7 +435,7 @@ class Wizard(unittest.TestCase):
                             newer_version=lambda: None, motion=lambda address: None):
             worker.replace(worker.STATE, {"cameras": {cam["uuid"]: {"online": True, "ip": "192.168.1.40"}},
                                           "bridge": True, "idle": False, "media": True, "web": True,
-                                          "services": {"media": {"since": 5, "restarts": 1}},
+                                          "started": 4, "services": {"media": {"since": 5, "restarts": 1}},
                                           "recorders": {"cameras": {worker.stream_path(cam): {"since": 9, "drops": 2}},
                                                         "together": [{"at": 8, "cameras": 2}]}})
             worker.LOG.with_suffix(".old").write_text("oud\n")
@@ -444,6 +453,7 @@ class Wizard(unittest.TestCase):
                           {"client": True, "cloud": True, "linked": True, "cameras": 1}))
         self.assertEqual((report["running"], report["recorder_left_together"], report["cameras"][0]["recorder"]),
                          ({"media": {"since": 5, "restarts": 1}}, [{"at": 8, "cameras": 2}], {"since": 9, "drops": 2}))
+        self.assertEqual(report["started"], 4)
         self.assertEqual(report["load"].keys(), {"cpu_percent_of_one_core", "seconds", "cores", "memory_mb"})
         self.assertEqual(report["notify"], {"on": True, "events": ["chime"], "health": True})
         self.assertEqual((report["cameras"][0]["name"], report["cameras"][0]["ip"], report["cameras"][0]["live"]), ("Tuin", "192.168.1.40", True))

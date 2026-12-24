@@ -68,6 +68,15 @@ class Recorders(unittest.TestCase):
         self.leave("cam-a", 1304)
         self.assertEqual(self.seen.summary(1400)["together"], [{"at": 1100, "cameras": 2}, {"at": 1300, "cameras": 2}])
 
+    def test_three_times_within_an_hour_is_repeated_for_the_hour_after(self):
+        at = lambda *times: [{"at": time, "cameras": 2} for time in times]
+        self.assertFalse(health.repeated(at(0, 1000), 1100))
+        self.assertFalse(health.repeated(at(0, 2000, 4000), 4100))
+        self.assertTrue(health.repeated(at(0, 1000, 3600), 3601))
+        self.assertTrue(health.repeated(at(0, 1000, 3600, 9000), 7200))
+        self.assertFalse(health.repeated(at(0, 1000, 3600), 7300))
+        self.assertFalse(health.repeated([], 0))
+
 
 class Supervisor(unittest.TestCase):
     CAM = {"mac": "02:00:00:00:00:01", "name": "Tuin", "uuid": "a", "ports": {"soap": 18081},

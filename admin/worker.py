@@ -378,6 +378,7 @@ def status():
                 "sound": None if "mix" in cam else sound(cam, live),
                 "since": seen.get("since") if live else None, "drops": seen.get("drops", 0),
                 "recorder": state.get("recorders", {}).get("cameras", {}).get(stream_path(cam)),
+                "restarts": state.get("services", {}).get(stream_path(cam), {}).get("restarts", 0),
                 "width": profile["width"], "height": profile["height"], "motion": motion(private),
                 # The web process fetches the still from the camera's private listener, which it finds by this number.
                 "still": "/snapshot/" + private.rsplit(".", 1)[1] + ".jpg" if private else None}
@@ -389,7 +390,14 @@ def status():
         if "mix" in cam and not cam.get("paused") and state["media"]:
             shown[cam["uuid"]]["live"] = any(shown[part]["live"] for part in cam["mix"] if part in shown)
     return {"cameras": cams, "bridge": state["bridge"], "google": link.result(), "link_expires": link_expiry(),
-            "events": events_state(bridge), "version": VERSION, "update": update.result()}
+            "events": events_state(bridge), "version": VERSION, "update": update.result(), "system": system(state)}
+
+
+def system(state):
+    """What the health page and the diagnostics tell about NestUnifi as a whole."""
+    together = state.get("recorders", {}).get("together", [])
+    return {"started": state.get("started"), "services": state.get("services", {}), "load": load.now(time.monotonic()),
+            "together": together, "repeated": health.repeated(together, time.time())}
 
 
 
@@ -1154,6 +1162,9 @@ def health_problems():
         if (not state["cameras"].get(cam["uuid"], {}).get("online")
                 or video.get(stream_path(cam), {}).get("state") not in (None, "live", "renewing")):
             problems["camera:" + cam["uuid"]] = (display(cam) + " geeft geen beeld.", display(cam) + " geeft weer beeld.")
+    if system(state)["repeated"]:
+        problems["recorder"] = ("De recorder heeft binnen een uur minstens drie keer meerdere camera's tegelijk losgelaten. "
+                                "Het beeld van NestUnifi liep door, dus kijk naar de recorder zelf.", None)
     update = newer_version()
     if update:
         problems["update:" + update] = ("NestUnifi %s is beschikbaar. Draai sh install.sh opnieuw om bij te werken." % update, None)
@@ -1231,8 +1242,8 @@ def diagnose():
     supervisor = read(STATE)
     return {"nestunifi": "diagnose", "version": VERSION, "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "services": {k: supervisor.get(k) for k in ("bridge", "idle", "media", "web")},
-            "running": supervisor.get("services", {}), "load": load.now(time.monotonic()),
-            "recorder_left_together": supervisor.get("recorders", {}).get("together", []),
+            "started": state["system"]["started"], "running": state["system"]["services"], "load": state["system"]["load"],
+            "recorder_left_together": state["system"]["together"],
             "google": state["google"], "link_expires": state["link_expires"], "events": state["events"],
             "update": state["update"], "setup": {k: setup_now[k] for k in ("client", "cloud", "linked", "cameras")},
             "notify": {"on": bool(notices()["url"]), "events": notices()["events"], "health": notices()["health"]},

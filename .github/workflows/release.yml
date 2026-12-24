@@ -1,0 +1,87 @@
+name: Release
+
+# Publishes a version for everyone: tests the admin code, builds the image for both processor types, publishes it as
+# 1.2.3, 1.2 and latest, and then makes the git tag v1.2.3 and the release on GitHub with its text from CHANGELOG.md.
+# Manual only. Write and merge the changelog's part first, then run this from the Actions tab on main.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The new version, for example 1.0.0
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency: publish
+
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/nestunifi
+  SOURCE: ${{ github.server_url }}/${{ github.repository }}
+  DESCRIPTION: Google Nest cameras, doorbells and hubs as ONVIF cameras for UniFi Protect
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      # Optional repository secrets. Without NTFY_URL no message is sent.
+      NTFY_URL: ${{ secrets.NTFY_URL }}
+      NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
+    # Every action is pinned to an exact commit, so a moved version tag cannot change what publishes the image.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check the version
+        id: release
+        env:
+          VERSION: ${{ inputs.version }}
+        run: sh .github/release.sh "$VERSION"
+      - name: Test the admin code
+        working-directory: admin
+        run: PYTHONPATH=.. python3 -B -m unittest test_worker test_setup test_web test_locales test_errors test_webhooks test_access test_sound test_health
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: false
+          sbom: false
+          tags: |
+            ${{ env.IMAGE }}:${{ steps.release.outputs.version }}
+            ${{ env.IMAGE }}:${{ steps.release.outputs.series }}
+            ${{ env.IMAGE }}:latest
+          build-args: |
+            NESTUNIFI_VERSION=${{ steps.release.outputs.version }}
+            NESTUNIFI_REPOSITORY=${{ github.repository_owner }}/nestunifi
+          labels: org.opencontainers.image.source=${{ env.SOURCE }}
+          annotations: |
+            index,manifest:org.opencontainers.image.source=${{ env.SOURCE }}
+            index,manifest:org.opencontainers.image.description=${{ env.DESCRIPTION }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      # Last, so a build that fails leaves no tag behind and can simply be run again.
+      - name: Make the tag and the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: gh release create "v$VERSION" --target "$GITHUB_SHA" --title "NestUnifi $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+      - name: Notify via ntfy
+        if: always() && env.NTFY_URL != ''
+        env:
+          STATUS: ${{ job.status }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          curl -s \
+            -H "Authorization: Bearer $NTFY_TOKEN" \
+            -H "Title: NestUnifi release - $STATUS" \
+            -H "Tags: $([ "$STATUS" = success ] && echo white_check_mark || echo x)" \
+            -d "Release $VERSION (${GITHUB_SHA::7}) $STATUS on branch $GITHUB_REF_NAME" \
+            "$NTFY_URL"

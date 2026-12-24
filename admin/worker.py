@@ -41,7 +41,8 @@ NOTIFY = PRIVATE / "admin/notify.json"
 link_check = {"until": 0.0, "value": None}
 VERSION = os.environ.get("NESTUNIFI_VERSION", "dev")
 REPOSITORY = os.environ.get("NESTUNIFI_REPOSITORY", "")
-RELEASE = re.compile(r"\d{4}\.\d{2}\.\d{2}")
+# A release has a number such as 1.2.3. Test builds have their date instead, such as 2026.12.24, and are left out here.
+RELEASE = re.compile(r"(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})")
 update_check = {"until": 0.0, "value": None}
 load = health.Load()
 ONVIF = PRIVATE / "onvif/config.yaml"
@@ -316,8 +317,13 @@ def google_link():
     return value
 
 
+def order(version):
+    """What to compare releases by: as text, 1.10.0 would come before 1.9.0."""
+    return tuple(map(int, version.split(".")))
+
+
 def published_versions():
-    """The date tags in the image registry. Works without an account once the image is public."""
+    """The releases in the image registry. Works without an account once the image is public."""
     base = "https://ghcr.io/v2/" + REPOSITORY
     with urllib.request.urlopen("https://ghcr.io/token?scope=repository:" + REPOSITORY + ":pull", timeout=8) as r:
         token = json.load(r)["token"]
@@ -333,14 +339,14 @@ def published_versions():
 
 
 def newer_version():
-    """The newest published version when it is newer than this one. Asked once a day."""
+    """The newest release when it is newer than this one. Asked once a day. A test build does not ask."""
     if not RELEASE.fullmatch(VERSION) or not REPOSITORY:
         return None
     if time.monotonic() < update_check["until"]:
         return update_check["value"]
     try:
-        newest = max(published_versions(), default=VERSION)
-        update_check.update(until=time.monotonic() + 86400, value=newest if newest > VERSION else None)
+        newest = max(published_versions(), key=order, default=VERSION)
+        update_check.update(until=time.monotonic() + 86400, value=newest if order(newest) > order(VERSION) else None)
     except (OSError, ValueError, KeyError, TypeError):
         update_check["until"] = time.monotonic() + 3600
     return update_check["value"]

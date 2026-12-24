@@ -5,6 +5,11 @@
 NestUnifi brings Google Nest cameras, doorbells and Nest Hubs into UniFi Protect. Each camera appears on your
 network as an ONVIF camera with an address of its own, and you adopt it in Protect like any other camera.
 
+This is an extended version of [rvbcrs/NestUnifi](https://github.com/rvbcrs/NestUnifi), which did the hard part. It adds
+among other things a sign-in, sound in Protect, a Health page and English. [The changelog](CHANGELOG.md) lists it all.
+Something wrong with this version? Report it [here](https://github.com/dschoepel/NestUnifi/issues), not to the original
+project.
+
 ## Languages
 
 NestUnifi speaks English and Dutch. English is the default.
@@ -35,8 +40,8 @@ Download the two files into a folder of their own and run the script:
 
 ```sh
 mkdir nestunifi && cd nestunifi
-curl -fsSLO https://raw.githubusercontent.com/rvbcrs/NestUnifi/main/compose.yaml
-curl -fsSLO https://raw.githubusercontent.com/rvbcrs/NestUnifi/main/install.sh
+curl -fsSLO https://raw.githubusercontent.com/dschoepel/NestUnifi/main/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/dschoepel/NestUnifi/main/install.sh
 sh install.sh
 ```
 
@@ -73,7 +78,7 @@ You'll find the interface name with `ip -4 route show default`, after the word `
 | `NESTUNIFI_ADMIN_PASSWORD` | Initial password, for the first sign-in only. Use letters, digits and dashes | filled in by `install.sh` |
 | `NESTUNIFI_PORT` | Port of the admin page | `8780` |
 | `NESTUNIFI_HOSTNAMES` | Host names you open the page with, separated by commas | empty: only by IP address |
-| `NESTUNIFI_IMAGE` | The image to start, for example a fixed version such as `ghcr.io/rvbcrs/nestunifi:2026.11.25` | `ghcr.io/rvbcrs/nestunifi:latest` |
+| `NESTUNIFI_IMAGE` | The image to start, for example a fixed version such as `ghcr.io/dschoepel/nestunifi:1.0.0` | `ghcr.io/dschoepel/nestunifi:latest` |
 
 ## Good to know
 
@@ -138,6 +143,9 @@ You'll find the interface name with `ip -4 route show default`, after the word `
 - **Updating:** run `sh install.sh` again. It fetches the newest version; your settings stay. Coming from a version
   without a sign-in? Replace `compose.yaml` and `install.sh` with the newest ones first. The admin page tells you
   when a new version is out. For that, NestUnifi fetches the list of versions from `ghcr.io` once a day.
+- **Going back to an earlier version:** put it in `.env`, for example `NESTUNIFI_IMAGE=ghcr.io/dschoepel/nestunifi:1.0.0`,
+  and run `docker compose up -d`. It stays on that version until you remove the line. The changelog says when an update
+  needs something from you: then the first number of the version goes up.
 
 ## Building it yourself
 
@@ -146,3 +154,9 @@ If you change the source code, build the image from this folder instead of downl
 ```sh
 docker compose -f compose.yaml -f compose.build.yaml up -d --build
 ```
+
+## Licenses
+
+The video bridge and the ONVIF server inside NestUnifi come from other projects, under the MIT license: see
+[UPSTREAM-LICENSE](UPSTREAM-LICENSE) and [suite/upstream/LICENSE](suite/upstream/LICENSE). The original NestUnifi names no
+license for its own part.

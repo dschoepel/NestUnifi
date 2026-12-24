@@ -1,0 +1,42 @@
+name: Report a problem
+description: Something doesn't work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Everyone can read what you write here. **Don't attach the diagnostics file, a backup or your `.env`.** The diagnostics
+        file holds your cameras' names and network addresses, and a backup gives access to your cameras. Copy only the lines
+        that matter, and leave out names and addresses.
+  - type: input
+    id: version
+    attributes:
+      label: Version of NestUnifi
+      description: At the top of the Health page.
+      placeholder: 1.0.0
+    validations:
+      required: true
+  - type: input
+    id: protect
+    attributes:
+      label: Version of UniFi Protect
+      placeholder: 7.4.119
+  - type: input
+    id: system
+    attributes:
+      label: What NestUnifi runs on
+      placeholder: Ubuntu 24.04 on a mini PC, Raspberry Pi 5, a NAS
+  - type: textarea
+    id: problem
+    attributes:
+      label: What goes wrong
+      description: What did you do, what did you expect, and what happened instead? What does the Health page say?
+    validations:
+      required: true
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Before you send it
+      options:
+        - label: There are no passwords, keys, camera names or network addresses in this report.
+          required: true

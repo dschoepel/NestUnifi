@@ -124,6 +124,11 @@ De naam van de interface vind je met `ip -4 route show default`, achter het woor
   zwart tot ze terug is.
 - **Pauzeren.** Een gepauzeerde camera vraagt geen beeld meer op bij Google en verdwijnt uit je netwerk, tot je
   haar hervat. Naam, adres en wachtwoord blijven bewaard.
+- **Toestand.** Kies onder het tandwiel voor Toestand om te zien waar een probleem zit: per camera of het beeld van
+  Google loopt en hoe vaak je recorder losliet, en voor NestUnifi zelf de koppeling met Google, herstarts en
+  belasting. Laat de recorder meerdere camera's tegelijk los, dan ligt het waarschijnlijk aan de recorder. Gebeurt
+  dat drie keer binnen een uur, dan hoor je dat via de webhook, bij de storingen. De telling begint opnieuw met
+  de container.
 - **Een probleem melden.** Onder het tandwiel download je een diagnosebestand met de versie, de toestand van elk
   onderdeel en de laatste logregels. Wachtwoorden en sleutels staan er niet in; namen en netwerkadressen van je
   camera's wel.

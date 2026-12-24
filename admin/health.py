@@ -10,6 +10,7 @@ DAY = 86400
 STAYED = 10  # A recorder that was connected for fewer seconds than this only had a look.
 SETTLE = 3   # Services report through separate pipes, so what caused a disconnect may be read just after it.
 CAUSE = 10   # Seconds in which an interruption of our own explains a disconnect that follows it.
+OFTEN, HOUR = 3, 3600  # Losing the recorder together this many times within an hour is worth a message.
 TOGETHER = 5  # Cameras that lose their recorder within this many seconds of the first lose it as one event.
 CGROUP = Path("/sys/fs/cgroup")
 
@@ -72,6 +73,13 @@ class Recorders:
                 together[-1][1].add(event["stream"])
             return {"cameras": cameras,
                     "together": [{"at": int(at), "cameras": len(streams)} for at, streams in together if len(streams) > 1]}
+
+
+def repeated(together, now):
+    """Whether recorders kept dropping several cameras at once, up to an hour after it last was so. That hour lets a
+    message wait until the problem has lasted, as with every other problem."""
+    times = [event["at"] for event in together]
+    return any(last - first <= HOUR and now - last <= HOUR for first, last in zip(times, times[OFTEN - 1:]))
 
 
 class Services:

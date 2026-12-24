@@ -509,6 +509,22 @@ select.language option {
 .backup .pick {
   font-weight: 400;
 }
+.facts {
+  display: grid;
+  grid-template-columns: minmax(110px, 160px) minmax(0, 1fr);
+  gap: 8px 16px;
+  margin: 12px 0 0;
+  font-size: 14px;
+}
+.facts dt {
+  color: var(--muted);
+}
+.facts dd {
+  margin: 0;
+}
+.facts dd.attention {
+  color: #ffd2a8;
+}
 .primary.danger {
   background: #a3324a;
   border-color: #e0687f;
@@ -614,6 +630,13 @@ video {
   .device-footer {
     padding-top: 3px;
     padding-bottom: 3px;
+  }
+  .facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .facts dd {
+    margin-bottom: 10px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

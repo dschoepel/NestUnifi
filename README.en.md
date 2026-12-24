@@ -12,7 +12,7 @@ NestUnifi speaks English and Dutch. English is the default.
 - **Admin page.** Choose English or Nederlands at the top of the page; your browser remembers it. On a first
   visit, a browser set to Dutch gets Dutch. Everything on the page follows the choice: the setup steps, the
   camera cards and dialogs, dates and times (US style in English), and the error messages NestUnifi sends back.
-- **Webhook messages.** Under the gear icon, choose the language of the messages separately from the page's
+- **Webhook messages.** On the Setup page, choose the language of the messages separately from the page's
   language. Until you choose, they're in English. Only the readable text changes; the `event` and `camera`
   fields are the same in every language.
 - **New cameras.** A device Google gives no name is suggested as Doorbell or Camera in the page's language, and
@@ -99,11 +99,11 @@ You'll find the interface name with `ip -4 route show default`, after the word `
   `external: true` and `name: <name of your existing network>`. An ipvlan network won't work.
 - **Your data** is in the `private/` folder, including the link with Google. Include that folder in your backups
   and share it with no one.
-- **Backing up and moving.** Under the gear icon on the admin page you download a backup of your settings and
+- **Backing up and moving.** On the Setup page you download a backup of your settings and
   the Google link. On a new system, restore it there before adding cameras. Turn NestUnifi off on the old system
   first: both would use the same network addresses. The admin password isn't in the backup: the new system has
   its own.
-- **Notifications.** Protect only knows about motion from these cameras. Under the gear icon, enter the address
+- **Notifications.** Protect only knows about motion from these cameras. On the Setup page, enter the address
   of a webhook of your own, for example an automation in Home Assistant, and NestUnifi sends it a JSON message
   when the doorbell rings, when a person is seen, or when something goes wrong: the Google link, the event
   channel, or a camera that gives no video for five minutes. The message has the fields `title`, `message`,
@@ -123,11 +123,11 @@ You'll find the interface name with `ip -4 route show default`, after the word `
   black until it's back.
 - **Pausing.** A paused camera no longer asks Google for video and disappears from your network until you
   resume it. Its name, address and password are kept.
-- **Health.** Under the gear icon, choose Health to see where a problem is: for each camera whether Google's video
+- **Health.** The Health page shows where a problem is: for each camera whether Google's video
   runs and how often your recorder let go, and for NestUnifi itself its Google link, restarts and load. When the
   recorder drops several cameras at once, the problem is most likely the recorder. If that happens three times
   within an hour, the webhook's messages about problems tell you. The counts start over when the container does.
-- **Reporting a problem.** Under the gear icon you download a diagnostics file with the version, the state of
+- **Reporting a problem.** On the Setup page you download a diagnostics file with the version, the state of
   each component and the latest log lines. It also counts, for the last 24 hours, how often your recorder let go
   of each camera (`recorder`), and lists the moments it let go of several at once (`recorder_left_together`),
   which points to the recorder itself. Passwords and keys aren't in it; your cameras' names and network

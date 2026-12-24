@@ -2,6 +2,7 @@
 import http.client
 import http.server
 import json
+import re
 import socketserver
 import tempfile
 import threading
@@ -130,6 +131,14 @@ class Routes(unittest.TestCase):
         self.assertEqual(self.request("GET", "/oauth2callback?state=s&code=4%2Fabc"), (200, page))
         for path in ("/?code=x", "/app.js?code=x", "/oauth2callback/x"):
             self.assertEqual(self.request("GET", path)[0], 404)
+
+    def test_everything_the_page_loads_comes_from_the_app(self):
+        page, styles, code = (self.request("GET", path)[1].decode() for path in ("/", "/app.css", "/app.js"))
+        self.assertNotRegex(styles, r"url\(.?(?:https?:)?//|@import")
+        for path in set(re.findall(r'(?:src|href)="(/[^"]+)"', page) + re.findall(r'url\("([^"]+)"\)', styles)
+                        + ["/assets/%s.svg" % name for name in re.findall(r'icon\("([a-z-]+)"\)', code)]):
+            self.assertEqual(self.request("GET", path)[0], 200, path)
+        self.assertEqual(self.request("GET", "/assets/figtree.woff2")[1][:4], b"wOF2")
 
     def test_worker_receives_the_checked_origin(self):
         send = lambda origin: self.request("POST", "/api/code", json.dumps({"code": "c", "origin": "https://evil.example"}),

@@ -34,6 +34,7 @@ STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/oauth2callback": ("
           "/app.css": ("app.css", "text/css"), "/app.js": ("app.js", "text/javascript")}
 for asset in (ASSETS / "assets").glob("*.svg"):
     STATIC["/assets/" + asset.name] = ("assets/" + asset.name, "image/svg+xml")
+STATIC["/assets/figtree.woff2"] = ("assets/figtree.woff2", "font/woff2")
 STATIC["/assets/hls.light.min.js"] = ("assets/hls.light.min.js", "text/javascript")
 # The page's words in each language.
 for locale in (ASSETS / "locales").glob("*.json"):

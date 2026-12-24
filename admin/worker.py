@@ -843,7 +843,7 @@ def mix(req):
         replace(MEDIA, media)
         time.sleep(1.2)  # MediaMTX coalesces configuration events within one second.
     if not start_mix(MIX, media):
-        raise Problem("Het samenvoegen is niet gestart. Download de diagnose onder het tandwiel om te zien waarom.")
+        raise Problem("Het samenvoegen is niet gestart. Download de diagnose onder Installatie om te zien waarom.")
     return {"url": "/live/" + MIX + "/index.m3u8", "silent": [display(cam) for cam in cams if cam not in heard]}
 
 

@@ -290,7 +290,7 @@
   "cameras.adding": "Toevoegen…",
   "cameras.pickOne": "Kies minstens één apparaat.",
   "cameras.progress": "{name} toevoegen ({index} van {total}). Dit duurt ongeveer een minuut per camera…",
-  "cameras.added": "Camera’s toegevoegd. Zet in UniFi Protect bij Settings → System de camera’s van derden (Third-Party Cameras) aan en adopteer ze met gebruikersnaam {username} en het zojuist gekozen wachtwoord.",
+  "cameras.added": "Camera’s toegevoegd. Zet in de instellingen van UniFi Protect, onder Advanced, Discover 3rd-Party Cameras aan en adopteer ze daarna met gebruikersnaam {username} en het zojuist gekozen wachtwoord.",
   "cameras.wiredNote": "Gebruik camera’s met vaste voeding. De bridge streamt continu, dus een camera op batterij raakt snel leeg.",
   "steps.client": "Google Cloud-project en inlog-app",
   "steps.cloud": "Google Cloud automatisch inrichten",

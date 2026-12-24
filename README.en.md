@@ -87,6 +87,8 @@ You'll find the interface name with `ip -4 route show default`, after the word `
   port in your router. To reach the page from outside, or over https, put it behind a reverse proxy and add that
   host name to `NESTUNIFI_HOSTNAMES`. A proxy that asks for a sign-in of its own has to let `/cast/` through, or
   casting stops working: a TV can't sign in.
+- **Protect doesn't show the cameras?** In Protect's settings, under Advanced, turn on Discover 3rd-Party Cameras.
+  Protect 7.4 marks it as a Labs feature, so its name or place can change.
 - **Fixed addresses.** Each camera requests its own address from your router, and asks for the same one again
   after a restart. Most routers hand it back, so Protect finds the cameras again. To be sure, reserve the
   addresses in your router as well.

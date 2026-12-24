@@ -596,6 +596,10 @@ video {
     font-size: 10px;
     padding: 7px 8px;
   }
+  select.language {
+    padding: 0 6px;
+    font-size: 12px;
+  }
   .section-head {
     margin-top: 22px;
   }
@@ -637,6 +641,12 @@ video {
   }
   .facts dd {
     margin-bottom: 10px;
+  }
+}
+/* On a phone the logo stands for the name, so every button fits. The link keeps its spoken name. */
+@media (max-width: 430px) {
+  .brand {
+    font-size: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {

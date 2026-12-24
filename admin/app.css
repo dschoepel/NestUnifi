@@ -208,6 +208,21 @@ button img {
   gap: 12px;
   margin: 8px 0;
   padding: 10px 14px;
+  text-align: left;
+}
+.action-option .state {
+  margin-left: auto;
+  color: var(--muted);
+  font-weight: 400;
+  text-align: right;
+}
+.action-option.danger {
+  background: none;
+  border-color: #e58a9a;
+  color: #ffb1bd;
+}
+.action-option.danger:hover {
+  background: #a8304a66;
 }
 label {
   display: block;
@@ -256,7 +271,50 @@ select.language:hover {
   width: 20px;
   height: 20px;
   min-height: 0;
-  accent-color: var(--working);
+}
+/* The browser's own box is light, whatever the page's colors are. */
+input[type="checkbox"] {
+  appearance: none;
+  display: grid;
+  place-content: center;
+  padding: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+input[type="checkbox"]:checked {
+  background: var(--working);
+  border-color: var(--working);
+}
+input[type="checkbox"]:checked::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  background: var(--on-action);
+  clip-path: polygon(14% 44%, 0 60%, 38% 96%, 100% 22%, 84% 8%, 36% 65%);
+}
+input[type="checkbox"]:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+fieldset {
+  min-width: 0;
+  margin: 18px 0 0;
+  padding: 0;
+  border: 0;
+}
+legend {
+  padding: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.hint {
+  margin: 6px 0 0;
+  font-size: 15px;
+}
+@media (forced-colors: active) {
+  input[type="checkbox"] {
+    appearance: auto;
+  }
 }
 .copy {
   display: flex;
@@ -488,29 +546,66 @@ button.link:hover {
   font-weight: 600;
 }
 
-/* Setup, Health and Combine. */
-.backup {
-  max-width: 760px;
-  margin-top: 24px;
-  padding: 20px 24px;
-  border-radius: 8px;
-  background: var(--panel);
+/* Setup. At first a guide: the steps on a line, with the way back from a backup beside them. */
+#setupParts {
+  display: grid;
+  grid-template-columns: minmax(0, 720px) minmax(0, 352px);
+  justify-content: space-between;
+  align-items: start;
+  gap: 40px 64px;
 }
-.backup h2 {
-  font-size: 20px;
-}
-.backup h2:not(:first-child) {
-  margin-top: 28px;
-}
-.backup p {
+.part p {
   color: var(--muted);
 }
-.backup .message.error {
+.part .message.error {
   color: var(--fault);
 }
-.backup .pick {
+.part .pick {
   font-size: 16px;
   font-weight: 400;
+}
+.part .actions {
+  justify-content: flex-start;
+}
+#backup {
+  padding: 22px;
+  border-radius: 6px;
+  background: var(--panel);
+}
+#backup h2 {
+  font-size: 20px;
+}
+#backup p {
+  margin: 8px 0 14px;
+}
+#backup > :nth-child(3) {
+  margin-top: 28px;
+}
+/* Once everything is linked: settings, each with its explanation beside it. */
+#setupParts.finished {
+  display: block;
+}
+.finished .part {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: 20px 64px;
+  padding: 32px 0;
+  border-top: 1px solid var(--line);
+}
+.finished .part h2 {
+  font-size: 24px;
+}
+.finished .part > :first-child p {
+  max-width: 62ch;
+  margin: 8px 0 0;
+}
+.finished #backup {
+  padding: 32px 0;
+  border-radius: 0;
+  background: none;
+}
+.finished form > label:first-child {
+  margin-top: 0;
 }
 /* Health: what needs a look, then a row for each camera along the way of its video. */
 .problems {
@@ -669,37 +764,61 @@ button.link:hover {
   list-style: none;
   margin: 0;
   padding: 0;
-  max-width: 760px;
-  display: grid;
-  gap: 8px;
 }
 .step {
-  border-radius: 8px;
-  background: var(--panel);
+  position: relative;
+  padding-bottom: 24px;
+}
+.step:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: 20px;
+  bottom: -20px;
+  left: 19px;
+  width: 3px;
+  background: var(--line);
+}
+.step[data-state="done"]::before {
+  background: var(--working);
 }
 .step-head {
+  position: relative;
   width: 100%;
-  min-height: 60px;
+  min-height: 44px;
   justify-content: flex-start;
-  gap: 16px;
-  padding: 12px 20px;
-  border-radius: 8px;
+  gap: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
   background: none;
-  font-size: 17px;
+  font-size: 19px;
+  letter-spacing: -0.01em;
   text-align: left;
 }
+.step-head[aria-expanded="true"] {
+  font-size: 23px;
+}
 .step-head:disabled {
+  opacity: 1;
+  color: var(--muted);
   cursor: default;
 }
 .step-mark {
   flex: none;
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
   border: 2px solid var(--border);
-  font-size: 15px;
+  background: var(--page);
+  font-size: 16px;
+  letter-spacing: 0;
+}
+.step-title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .step[data-state="current"] .step-mark {
   background: var(--action);
@@ -711,8 +830,13 @@ button.link:hover {
   border-color: var(--working);
   color: var(--on-action);
 }
+.step-done {
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 400;
+}
 .step-body {
-  padding: 0 20px 20px 68px;
+  padding: 4px 0 8px 60px;
 }
 .step-body p,
 .step-body li {
@@ -722,10 +846,10 @@ button.link:hover {
   color: var(--fault);
 }
 .step-body ol {
-  padding-left: 20px;
+  padding-left: 24px;
 }
 .step-body li {
-  margin: 12px 0;
+  margin: 14px 0;
 }
 .step-body a.primary {
   display: inline-flex;
@@ -734,6 +858,112 @@ button.link:hover {
   font-weight: 600;
   text-decoration: none;
   color: var(--on-action);
+}
+.finished .step {
+  padding-bottom: 16px;
+}
+.finished .step:last-child {
+  padding-bottom: 0;
+}
+.finished .step::before {
+  display: none;
+}
+.finished .step .step-head {
+  gap: 14px;
+  font-size: 16px;
+}
+.finished .step-mark {
+  width: 26px;
+  height: 26px;
+  font-size: 14px;
+}
+.finished .step-body {
+  padding-left: 40px;
+}
+.step-open {
+  flex: none;
+  padding: 10px 16px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--control);
+  font-size: 15px;
+  letter-spacing: 0;
+}
+.step-head:hover .step-open {
+  background: var(--control-hover);
+}
+
+/* Combining: the result, the cameras to choose from, and what it means. */
+.mix {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 320px);
+  grid-template-rows: auto 1fr;
+  gap: 20px 32px;
+}
+.mix-result {
+  grid-row: 1 / 3;
+}
+.mix-result .still {
+  background: var(--field);
+}
+.mix-result .actions {
+  align-items: center;
+  justify-content: flex-start;
+}
+.mix-result strong {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mix fieldset {
+  margin: 0;
+}
+.mix p {
+  margin: 0 0 14px;
+  color: var(--muted);
+}
+.mix .still p {
+  margin: 0;
+  padding: 0 12px;
+  text-align: center;
+}
+.mix .message.error {
+  margin-top: 14px;
+  color: var(--fault);
+}
+.mix .pick {
+  gap: 14px;
+  margin: 8px 0 0;
+  padding: 10px;
+  border: 2px solid transparent;
+  border-radius: 6px;
+  font-size: 16px;
+  cursor: pointer;
+}
+.mix .pick:has(:checked) {
+  border-color: var(--working);
+}
+.mix .pick:has(:disabled) {
+  color: var(--muted);
+  cursor: default;
+}
+.mix .pick .still {
+  flex: none;
+  width: 112px;
+}
+.mix .pick .still p {
+  padding: 0 4px;
+  font-size: 12px;
+}
+.mix .pick span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mix small {
+  display: block;
+  color: var(--fault);
+  font-size: 15px;
+  font-weight: 400;
 }
 
 /* Signing in: one narrow column. */
@@ -781,6 +1011,49 @@ dialog {
 dialog.viewer {
   width: min(920px, calc(100% - 24px));
 }
+dialog.settings {
+  width: min(860px, calc(100% - 24px));
+}
+.settings #fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 24px 32px;
+}
+.settings .still {
+  margin-bottom: 16px;
+}
+.settings .actions {
+  display: none;
+}
+.settings h3 {
+  margin: 24px 0 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+.settings h3:first-child {
+  margin-top: 0;
+}
+.settings dl {
+  margin: 16px 0;
+}
+.settings dt {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 15px;
+  font-weight: 600;
+}
+.settings dd {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.settings dd:has(+ dt) {
+  margin-bottom: 10px;
+}
+.settings .link {
+  text-align: left;
+}
 dialog::backdrop {
   background: #1a1227d9;
 }
@@ -823,6 +1096,19 @@ video {
 .retry {
   margin-top: 12px;
 }
+.viewer-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 32px;
+  margin-top: 16px;
+}
+.viewer-foot .line {
+  flex: 1 1 260px;
+}
+.viewer-foot .cast {
+  margin-top: 0;
+}
 .cast {
   display: flex;
   flex-wrap: wrap;
@@ -850,6 +1136,14 @@ video {
   }
 }
 @media (max-width: 800px) {
+  #setupParts,
+  .finished .part,
+  .mix {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mix-result {
+    grid-row: auto;
+  }
   .lane {
     grid-template-columns: minmax(0, 1fr);
     row-gap: 16px;
@@ -870,6 +1164,9 @@ video {
   }
 }
 @media (max-width: 700px) {
+  .settings #fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
   #devices {
     grid-template-columns: minmax(0, 1fr);
     gap: 44px;
@@ -889,17 +1186,28 @@ video {
   .section-head .toolbar {
     flex-wrap: wrap;
   }
-  .backup {
-    padding: 18px;
-  }
-  .step-head {
-    padding: 12px 18px;
-  }
-  .step-body {
-    padding: 0 18px 18px;
-  }
 }
 @media (max-width: 480px) {
+  .step:not(:last-child)::before {
+    left: 16px;
+  }
+  .step-head {
+    gap: 14px;
+    font-size: 17px;
+  }
+  .step-mark {
+    width: 34px;
+    height: 34px;
+  }
+  .step-body {
+    padding-left: 48px;
+  }
+  .finished .step-body {
+    padding-left: 0;
+  }
+  .settings {
+    padding: 18px;
+  }
   .bar {
     gap: 8px;
   }

@@ -417,7 +417,7 @@ function stopPlayback() {
 function modal(title) {
   modalEpoch++;
   stopPlayback();
-  el("modal").classList.remove("viewer");
+  el("modal").className = "";
   el("cancel").hidden = false;
   el("modalTitle").textContent = title;
   el("fields").replaceChildren();
@@ -429,7 +429,7 @@ function modal(title) {
   if (!el("modal").open) el("modal").showModal();
   return modalEpoch;
 }
-function inputName(value) {
+function inputName(value, hint = "") {
   const label = make("label", t("field.onvifName"));
   label.htmlFor = "cameraName";
   const input = make("input");
@@ -440,6 +440,7 @@ function inputName(value) {
   // The same rule as the server's, told at the field itself.
   input.oninput = () => input.setCustomValidity(/^(?=.*[\p{L}\p{N}])[\p{L}\p{N} '()._-]+$/u.test(input.value.trim()) ? "" : t("field.nameRule"));
   el("fields").append(label, input);
+  if (hint) el("fields").append(make("p", hint, "hint"));
   return input;
 }
 function onSubmit(title, fn) {
@@ -497,7 +498,9 @@ async function watch(cam, reconnect = true) {
   const retry = button(t("watch.retry"), () => watch(cam));
   retry.className = "quiet retry";
   retry.hidden = true;
-  el("fields").append(media, retry);
+  const foot = make("div", undefined, "viewer-foot");
+  if (!cam.trial) foot.append(signalLine(journey(cam, lastState)), castRow(cam));
+  el("fields").append(media, retry, foot);
   function failed(text) {
     if (epoch !== modalEpoch || video !== media) return;
     stopPlayback();
@@ -534,8 +537,8 @@ async function watch(cam, reconnect = true) {
     if (epoch !== modalEpoch || video !== media) return;
     clearTimeout(startupTimer);
     startupTimer = setTimeout(interrupted, 45000);
-    if (silent.length) el("fields").append(make("p", t("watch.silent", {names: silent.join(", ")})));
-    if (cam.trial) el("fields").append(castRow(cam));  // A mix being tried out has no card to cast from.
+    if (silent.length) foot.before(make("p", t("watch.silent", {names: silent.join(", ")})));
+    if (cam.trial) foot.append(castRow(cam));  // There is nothing to cast before the mix runs.
     if (window.Hls && Hls.isSupported()) {
       player = new Hls({enableWorker: false, lowLatencyMode: false});
       player.on(Hls.Events.ERROR, (_, data) => {
@@ -553,32 +556,46 @@ async function watch(cam, reconnect = true) {
     }
   } catch (e) { failed(e.message); }
 }
+// How a camera is doing on the left, and what to do with it on the right.
 function settings(cam) {
+  const way = journey(cam, lastState), about = make("div"), actions = make("div"), facts = make("dl"), {motion} = cam;
   modal(cam.name);
-  if (cam.parts) el("fields").append(make("p", t("settings.mixParts", {names: cam.parts.join(", ")})));
-  if (cam.paused) el("fields").append(make("p", cam.parts ? t("settings.mixPaused") : t("settings.paused")));
-  if (cam.since) el("fields").append(make("p", cam.drops ? t("settings.sinceDrops", {time: when(cam.since * 1000), count: cam.drops})
-    : t("settings.sinceClean", {time: when(cam.since * 1000)})));
-  if (cam.motion) el("fields").append(make("p", cam.motion.viewers && cam.motion.listeners ? t("settings.recorderBoth")
-    : cam.motion.viewers ? t("settings.recorderVideo")
-    : cam.motion.listeners ? t("settings.recorderMotion")
-    : t("settings.recorderNone")));
-  if (!cam.paused && cam.sound === "on") el("fields").append(make("p", t("settings.soundOn")));
-  if (!cam.paused && cam.sound === "silent") el("fields").append(make("p", t("settings.soundSilent")));
-  // Without Pub/Sub events the camera reports no motion at all.
-  if (cam.motion) el("fields").append(make("p", cam.motion.active ? t("settings.motionNow")
-    : cam.motion.last ? t("settings.motionLast", {time: when(cam.motion.last)})
-    : t("settings.motionNone")));
-  for (const [title, symbol, action] of [["action.rename", "pencil-simple", rename], ["action.password", "key", rotate],
-      ...(cam.paused ? [["action.resume", "play", pause]] : [["action.test", "waveform", test],
-        ...(cam.sound ? [["action.sound", "speaker-high", protectSound]] : []),
-        ...(cam.motion ? [["action.motionTest", "broadcast", motionTest]] : []), ["action.pause", "pause", pause]]),
-      ["action.remove", "x", removeCamera]]) {
-    const btn = button(t(title), () => action(cam));
-    btn.className = "action-option";
-    btn.prepend(icon(symbol));
-    el("fields").append(btn);
+  el("modal").className = "settings";
+  el("cancel").hidden = true;
+  const fact = (title, ...texts) => facts.append(make("dt", title), ...texts.flat().filter(Boolean).map(text => make("dd", text)));
+  if (cam.parts) fact(t("kind.mix"), t("settings.mixParts", {names: cam.parts.join(", ")}));
+  if (cam.paused) fact(t("card.paused"), cam.parts ? t("settings.mixPaused") : t("settings.paused"));
+  else {
+    if (way.nest !== "ok") fact("Nest", way.text);
+    else if (!cam.parts) fact("Nest", nestTexts(cam, lastState));
+    if (way.nest === "ok") fact("Protect", way.protect === "ok" ? protectTexts(cam, lastState) : way.text);
+    if (cam.sound === "silent") fact(t("action.sound"), t("settings.soundSilent"));
+    // Without Pub/Sub events the camera reports no motion at all.
+    if (motion) fact(t("settings.motion"), motion.active ? t("settings.motionNow")
+      : motion.last ? t("settings.motionLast", {time: when(motion.last)}) : t("settings.motionNone"));
   }
+  if (cam.ip) fact(t("settings.address"), cam.ip);
+  const health = button(t("settings.compare"), () => { shut(); showSystem(); });
+  health.className = "link";
+  if (cam.still || cam.parts && devices.some(c => c.still)) about.append(picture(cam));
+  about.append(signalLine(way), facts, health);
+  const group = (title, ...options) => {
+    actions.append(make("h3", title));
+    for (const [name, symbol, action, state] of options.filter(Boolean)) {
+      const btn = button(t(name), () => action(cam));
+      btn.className = action === removeCamera ? "action-option danger" : "action-option";
+      btn.prepend(icon(symbol));
+      if (state) btn.append(make("span", state, "state"));
+      actions.append(btn);
+    }
+  };
+  if (cam.paused) group(t("settings.back"), ["action.resume", "play", pause]);
+  else group(t("settings.check"), ["action.test", "waveform", test], motion && ["action.motionTest", "broadcast", motionTest]);
+  group(t("settings.change"), ["action.rename", "pencil-simple", rename], ["action.password", "key", rotate],
+    !cam.paused && cam.sound && ["action.sound", "speaker-high", protectSound, cam.sound === "off" ? t("settings.off") : t("settings.on")]);
+  group(cam.paused ? t("settings.forgo") : t("settings.takeOff"), !cam.paused && ["action.pause", "pause", pause, t("settings.kept")],
+    ["action.remove", "x", removeCamera]);
+  el("fields").append(about, actions);
 }
 function passwordFields(target = el("fields")) {
   const fields = [];
@@ -599,7 +616,7 @@ function passwordFields(target = el("fields")) {
     fields[1].setCustomValidity(fields[0].value === fields[1].value ? "" : t("password.mismatch"));
   };
   fields.forEach(f => f.addEventListener("input", validate));
-  target.append(make("p", t("password.rule")));
+  target.append(make("p", t("password.rule"), "hint"));
   return fields[0];
 }
 function rotate(cam) {
@@ -618,8 +635,7 @@ function rename(cam) {
   onSubmit(t("common.save"), () => api("rename", {id: cam.id, name: field.value, previous: cam.name}));
 }
 function pause(cam) {
-  modal(cam.paused ? t("pause.resumeTitle") : t("pause.pauseTitle"));
-  el("fields").append(make("strong", cam.name));
+  modal(cam.paused ? t("pause.resumeTitle", {name: cam.name}) : t("pause.pauseTitle", {name: cam.name}));
   if (cam.parts) el("fields").append(make("p", cam.paused ? t("pause.mixResume") : t("pause.mixPause")));
   else el("fields").append(make("p", cam.paused ? t("pause.resume") : t("pause.pause")), make("p", t("pause.bridgeRestart")));
   onSubmit(cam.paused ? t("action.resume") : t("action.pause"), () => api("pause", {id: cam.id, paused: !cam.paused}));
@@ -634,8 +650,7 @@ function protectSound(cam) {
   onSubmit(on ? t("sound.turnOff") : t("sound.turnOn"), () => api("sound", {id: cam.id, on: !on}));
 }
 function removeCamera(cam) {
-  modal(t("remove.title"));
-  el("fields").append(make("strong", cam.name));
+  modal(t("remove.title", {name: cam.name}));
   if (cam.parts) el("fields").append(make("p", t("remove.mix")));
   else el("fields").append(make("p", t("remove.camera")), make("p", t("remove.readd")));
   el("submit").classList.add("danger");
@@ -683,7 +698,7 @@ async function find() {
     const types = {DISPLAY: "add.typeDisplay", DOORBELL: "kind.doorbell", CAMERA: "kind.camera"};
     for (const d of available) select.add(new Option(d.name + " · " + t(types[d.type]), d.id));
     el("fields").append(label, select);
-    const field = inputName(available[0].name);
+    const field = inputName(available[0].name, t("field.nameHint"));
     const password = passwordFields();
     select.onchange = () => { field.value = available[select.selectedIndex].name; };
     el("fields").append(make("p", t("add.restartNote")));
@@ -697,7 +712,7 @@ el("dialogForm").onsubmit = async e => {
   message("modalMessage", t("common.applying"));
   try {
     const result = await submitAction();
-    el("modal").close();
+    shut();
     message("notice", result.already ? t("notice.already")
       : t(result.removed ? "notice.removed" : result.paused ? "notice.paused" : result.paused === false ? "notice.resumed" : "notice.saved",
         {name: result.name}));
@@ -705,9 +720,21 @@ el("dialogForm").onsubmit = async e => {
   } catch (err) { message("modalMessage", err.message, true); }
   finally { el("submit").disabled = el("close").disabled = el("cancel").disabled = false; }
 };
-el("modal").oncancel = e => { if (el("cancel").disabled) e.preventDefault(); };
-el("close").onclick = el("cancel").onclick = () => el("modal").close();
-el("modal").onclose = () => { modalEpoch++; stopPlayback(); el("fields").replaceChildren(); submitAction = null; };
+// Closing stops the video and forgets what was typed right away. The browser tells of it only later, sometimes when the
+// next dialog is already open.
+function shut() {
+  modalEpoch++;
+  stopPlayback();
+  el("fields").replaceChildren();
+  submitAction = null;
+  el("modal").close();
+}
+el("modal").oncancel = e => {
+  e.preventDefault();
+  if (!el("cancel").disabled) shut();
+};
+el("modal").onclose = () => { if (!el("modal").open && el("fields").firstChild) shut(); };
+el("close").onclick = el("cancel").onclick = shut;
 window.addEventListener("pagehide", stopPlayback);
 el("find").onclick = find;
 el("refresh").onclick = () => { message("notice"); refresh().catch(e => message("notice", e.message, true)); };
@@ -774,6 +801,7 @@ function advance(state) {
   setupState = state;
   openStep = null;
   renderSetup();
+  el("steps").querySelector("[aria-expanded=true]")?.focus();  // The next step, or nothing when all are done.
 }
 function returned(text) {
   try {
@@ -909,14 +937,26 @@ const steps = [
   ["steps.link", s => s.linked, (s, form) => stepConsent(s, form, "link")],
   ["steps.cameras", s => s.cameras > 0, stepCameras]
 ];
+// Until the cameras are there, the steps are a guide from top to bottom. After that the page holds the settings.
 function renderSetup(note) {
   const s = setupState, current = steps.findIndex(([, done]) => !done(s)), open = openStep ?? current;
+  const finished = Boolean(s.linked && s.cameras), count = steps.filter(([, done]) => done(s)).length;
+  const refocus = focusKept(el("steps")), trouble = finished && lastState && attention(lastState);
+  el("setupParts").classList.toggle("finished", finished);
+  el("setupTitle").textContent = finished ? t("nav.setup") : t("setup.title");
+  el("setupHint").textContent = finished ? trouble ? trouble.text : t("setup.finished")
+    : count ? t("setup.progress", {done: count, total: steps.length}) : t("setup.description");
+  el("linkIntro").hidden = !finished;
+  el("linkHint").textContent = current === -1 ? t("setup.linkHint") : t("setup.progress", {done: count, total: steps.length});
   el("steps").replaceChildren();
   steps.forEach(([title, done, body], i) => {
     const item = make("li", undefined, "step"), head = button("", () => { openStep = open === i ? -2 : i; renderSetup(); });
     item.dataset.state = done(s) ? "done" : i === current ? "current" : "todo";
     head.className = "step-head";
-    head.append(make("span", done(s) ? "✓" : String(i + 1), "step-mark"), make("span", t(title)));
+    head.dataset.key = title;
+    head.append(make("span", done(s) && !finished ? "✓" : String(i + 1), "step-mark"), make("span", t(title), "step-title"));
+    if (finished) head.append(make("span", open === i ? t("dialog.close") : t("setup.open"), "step-open"));
+    else if (done(s)) head.append(make("span", t("setup.done"), "step-done"));
     head.setAttribute("aria-expanded", String(open === i));
     // A later step needs what the earlier ones produce.
     head.disabled = current !== -1 && i > current;
@@ -929,7 +969,8 @@ function renderSetup(note) {
     }
     el("steps").append(item);
   });
-  el("menu").hidden = !(s.linked && s.cameras);
+  refocus();
+  el("menu").hidden = !finished;
   renderBackup(s);
   renderNotify(s);
 }
@@ -965,20 +1006,23 @@ function renderNotify(s) {
     if (form.reportValidity()) act(form, t("notify.sending"), async status => { await save(); await api("notifytest"); status.textContent = t("notify.sent"); });
   });
   tryOut.className = "quiet";
-  row.prepend(tryOut);
+  row.append(tryOut);
   form.onsubmit = e => {
     e.preventDefault();
     act(form, t("setup.saving"), async status => { await save(); status.textContent = url.value ? t("notify.saved") : t("notify.savedOff"); });
   };
-  form.append(label, url, languageLabel, language, ...checks, row, note);
-  box.append(make("h2", t("notify.title")), make("p", t("notify.explain")), form);
+  const group = make("fieldset"), intro = make("div");
+  group.append(make("legend", t("notify.choose")), ...checks);
+  form.append(label, url, languageLabel, language, group, row, note);
+  intro.append(make("h2", t("notify.title")), make("p", t("notify.explain")));
+  box.append(intro, form);
   act(form, t("notify.loading"), async () => fill(await api("notify")));
 }
 // A new installation can take over a backup. Any other one can make one.
 function renderBackup(s) {
-  const box = el("backup"), note = make("p", undefined, "message");
+  const intro = make("div"), side = make("div"), note = make("p", undefined, "message");
   note.setAttribute("role", "status");
-  box.replaceChildren();
+  el("backup").replaceChildren(intro, side);
   const failed = e => {
     note.textContent = e instanceof SyntaxError ? t("backup.notBackup") : e.message;
     note.classList.add("error");
@@ -1005,12 +1049,14 @@ function renderBackup(s) {
       } catch (e) { failed(e); }
       finally { pick.disabled = false; file.value = ""; }
     };
-    box.append(make("h2", t("backup.moveTitle")), make("p", t("backup.moveExplain")), pick, file, note);
+    intro.append(make("h2", t("backup.moveTitle")), make("p", t("backup.moveExplain")));
+    side.append(pick, file, note);
     return;
   }
-  box.append(make("h2", t("backup.title")), make("p", t("backup.explain")), download(t("backup.download"), "backup", note), note);
+  intro.append(make("h2", t("backup.title")), make("p", t("backup.explain")));
+  side.append(download(t("backup.download"), "backup", note), note);
   // Without a link there is no menu, so Health and its diagnostics are out of reach.
-  if (!s.linked) box.append(...diagnostics());
+  if (!s.linked) el("backup").append(...diagnostics());
 }
 // A button that asks the server for a file and hands it to the browser.
 function download(title, action, note) {
@@ -1032,6 +1078,7 @@ function download(title, action, note) {
     } finally { btn.disabled = false; }
   });
   btn.className = "quiet";
+  btn.prepend(icon("download-simple"));
   return btn;
 }
 function diagnostics() {
@@ -1042,44 +1089,63 @@ function diagnostics() {
 }
 // Several cameras side by side in one picture, with the sound of all of them in one track: first to look at, then
 // as a camera of its own that Protect can adopt.
-function showMix() {
-  const form = el("mixForm"), note = make("p", undefined, "message"), row = submit(t("mix.add"));
+function showMix(keep = []) {
+  const form = el("mixForm"), note = make("p", undefined, "message"), row = submit(t("mix.add")), choice = make("fieldset");
+  const result = make("div"), more = make("div"), names = make("strong"), cams = devices.filter(cam => !cam.paused && !cam.parts);
   note.setAttribute("role", "status");
-  const checks = devices.filter(cam => !cam.paused && !cam.parts).map(cam => {
-    const label = make("label", undefined, "pick"), check = make("input");
+  choice.append(make("legend", t("mix.choose")));
+  const checks = cams.map(cam => {
+    const label = make("label", undefined, "pick"), check = make("input"), text = make("span", cam.name);
     check.type = "checkbox";
     check.value = cam.id;
-    check.disabled = !cam.live;
-    label.append(check, cam.live ? cam.name : t("mix.noVideo", {name: cam.name}));
-    return label;
+    check.checked = cam.live && keep.includes(cam.id);
+    const why = cam.live ? "" : cam.live === null ? t("system.unchecked") : lastState.system.starting ? t("system.waitVideo") : t("system.noVideo");
+    if (why) text.append(make("small", why));
+    check.setAttribute("aria-label", [cam.name, why].filter(Boolean).join(", "));
+    label.append(check, picture(cam, false), text);
+    choice.append(label);
+    return check;
   });
-  // The chosen cameras, in the order of the list. Gives nothing and says why when the number does not fit.
-  const chosen = () => {
-    const picked = checks.map(label => label.firstChild).filter(check => check.checked);
-    const fits = picked.length >= 2 && picked.length <= 4;
-    note.textContent = fits ? "" : t("mix.pick");
-    note.classList.toggle("error", !fits);
-    return fits ? picked : null;
+  const picked = () => cams.filter((cam, i) => checks[i].checked);  // In the order of the list.
+  const fits = () => picked().length >= 2;
+  // The result as it will look, made of the latest pictures. With four cameras it is full.
+  const draw = () => {
+    const parts = picked().map(cam => cam.name), frame = picture({name: "", parts, live: fits()}, false);
+    if (!fits()) frame.firstChild.textContent = t("mix.pick");
+    result.replaceChildren(frame);
+    names.textContent = fits() ? parts.join(" + ") : "";
+    if (fits()) note.textContent = "";
+    checks.forEach((check, i) => { check.disabled = !cams[i].live || !check.checked && parts.length === 4; });
   };
-  const look = button(t("mix.preview"), () => {
-    const picked = chosen();
-    if (picked) watch({name: t("kind.mix"), trial: picked.map(check => check.value)});
-  });
+  choice.onchange = draw;
+  const missing = () => {
+    if (fits()) return false;
+    note.textContent = t("mix.pick");
+    note.classList.add("error");
+    return true;
+  };
+  const look = button(t("mix.preview"), () => { if (!missing()) watch({name: t("kind.mix"), trial: picked().map(cam => cam.id)}); });
   look.className = "quiet";
-  row.prepend(look);
-  form.replaceChildren(make("p", t("mix.explain")), make("p", t("mix.cost")), ...checks, row, note);
+  look.prepend(icon("play"));
+  row.firstChild.prepend(icon("plus"));
+  row.prepend(names, look);
+  more.append(make("p", t("mix.explain")), make("p", t("mix.cost")));
+  const left = make("div", undefined, "mix-result");
+  left.append(result, row, note);
+  form.replaceChildren(left, choice, more);
+  draw();
   form.onsubmit = e => {
     e.preventDefault();
-    const picked = chosen();
-    if (!picked) return;
+    if (missing()) return;
+    const chosen = picked();
     modal(t("mix.addTitle"));
-    el("fields").append(make("p", picked.map(check => check.parentNode.textContent).join(" + ")));
+    el("fields").append(make("p", chosen.map(cam => cam.name).join(" + ")));
     // The suggested name becomes the camera's ONVIF name, in the language chosen now.
-    const field = inputName(t("kind.mix")), password = passwordFields();
+    const field = inputName(t("kind.mix"), t("field.nameHint")), password = passwordFields();
     field.select();
-    el("fields").append(make("p", t("mix.adopt", {username: devices.find(cam => cam.id === picked[0].value).username})));
+    el("fields").append(make("p", t("mix.adopt", {username: chosen[0].username})));
     onSubmit(t("add.submit"), async () => {
-      const result = await api("mixadd", {ids: picked.map(check => check.value), name: field.value, password: password.value});
+      const result = await api("mixadd", {ids: chosen.map(cam => cam.id), name: field.value, password: password.value});
       show("overview");
       return result;
     });
@@ -1137,27 +1203,34 @@ function allCameras(state) {
       together.length && t("system.togetherLast", {time: when(together.at(-1).at * 1000), count: together.at(-1).cameras}),
       together.length && moments(together)]));
 }
+// What there is to say about a camera's video from Nest and its connection with Protect, the present first.
+function nestTexts(cam, {system}) {
+  return [cam.live ? cam.since ? t("system.videoSince", {time: when(cam.since * 1000)}) : t("card.live") : system.starting ? t("system.waitVideo") : t("system.unchecked"),
+    cam.drops ? t("system.stops", {count: cam.drops}) : cam.live && t("system.neverStopped")];
+}
+function protectTexts(cam, {system}) {
+  const seen = cam.recorder || {drops: 0, interrupted: 0};
+  return [seen.repeated && t("system.left", {count: seen.drops}),
+    seen.since ? t("system.connected", {time: when(seen.since * 1000)}) : t("system.notConnected"),
+    seen.drops ? !seen.repeated && t("system.left", {count: seen.drops}) : seen.since && !seen.interrupted && t("system.neverLeft"),
+    seen.drops && (seen.away === null ? t("system.lastLeft", {time: when(seen.last * 1000)})
+      : t("system.lastAway", {time: when(seen.last * 1000), away: duration(seen.away)})),
+    seen.interrupted && (seen.drops ? t("system.interrupted", {count: seen.interrupted}) : t("system.onlyInterrupted", {count: seen.interrupted})),
+    seen.since && cam.motion && !cam.motion.listeners && !system.starting && t("system.noListener")];
+}
 function cameraLane(cam, state) {
-  const way = journey(cam, state), seen = cam.recorder || {drops: 0, interrupted: 0}, name = make("div", undefined, "who");
+  const way = journey(cam, state), seen = cam.recorder || {}, name = make("div", undefined, "who");
   if (devices.some(c => c.still)) name.append(picture(cam, false));
   name.append(make("h2", cam.name));
   if (cam.paused) return lane(name, ...["Nest", "NestUnifi", "Protect"].map(place => stretch(place, "waiting", [t("card.paused")])));
   const off = !cam.online && !state.system.starting;
   return lane(name,
-    stretch("Nest", way.nest, [way.nest === "broken" ? cam.parts ? t("card.noPicture") : t("system.noVideo") : cam.live ? cam.since ? t("system.videoSince", {time: when(cam.since * 1000)}) : t("card.live")
-      : state.system.starting ? t("system.waitVideo") : t("system.unchecked"),
-    cam.parts ? cam.parts.join(" + ") : cam.drops ? t("system.stops", {count: cam.drops}) : cam.live && t("system.neverStopped")]),
+    stretch("Nest", way.nest, way.nest === "broken" ? [cam.parts ? t("card.noPicture") : t("system.noVideo"), cam.parts ? cam.parts.join(" + ") : cam.drops && t("system.stops", {count: cam.drops})]
+      : cam.parts ? [nestTexts(cam, state)[0], cam.parts.join(" + ")] : nestTexts(cam, state)),
     stretch("NestUnifi", cam.online ? "ok" : off ? "broken" : "waiting", [cam.online ? t("system.onNetwork") : off ? t("system.offNetwork") : t("system.starting"),
       cam.sound === "on" ? t("system.soundOn") : cam.sound === "silent" ? t("system.soundSilent") : "",
       cam.restarts && t("system.restarted", {count: cam.restarts})]),
-    stretch("Protect", seen.repeated || way.protect === "broken" && cam.online ? "broken" : seen.since ? "ok" : "waiting", [
-      seen.repeated && t("system.left", {count: seen.drops}),
-      seen.since ? t("system.connected", {time: when(seen.since * 1000)}) : t("system.notConnected"),
-      seen.drops ? !seen.repeated && t("system.left", {count: seen.drops}) : seen.since && !seen.interrupted && t("system.neverLeft"),
-      seen.drops && (seen.away === null ? t("system.lastLeft", {time: when(seen.last * 1000)})
-        : t("system.lastAway", {time: when(seen.last * 1000), away: duration(seen.away)})),
-      seen.interrupted && (seen.drops ? t("system.interrupted", {count: seen.interrupted}) : t("system.onlyInterrupted", {count: seen.interrupted})),
-      seen.since && cam.motion && !cam.motion.listeners && !state.system.starting && t("system.noListener")]));
+    stretch("Protect", seen.repeated || way.protect === "broken" && cam.online ? "broken" : seen.since ? "ok" : "waiting", protectTexts(cam, state)));
 }
 function renderSystem(state) {
   take(state);
@@ -1203,7 +1276,7 @@ async function showSystem() {
   finally { el("systemRefresh").disabled = false; }
 }
 el("overviewMore").onclick = el("menuHealth").onclick = el("systemRefresh").onclick = showSystem;
-el("openMix").onclick = showMix;
+el("openMix").onclick = () => showMix();
 el("menuCameras").onclick = el("mixClose").onclick = () => showOverview().catch(e => message("notice", e.message, true));
 // One page at a time, with its place in the menu marked. Combining belongs to the cameras. Nothing shows while the
 // page asks for the password.
@@ -1251,7 +1324,7 @@ function switchLanguage(code) {
   lang = code in languages ? code : "en";
   try { localStorage.setItem("nestunifi-language", lang); } catch {}
   translatePage();
-  if (el("modal").open && !el("cancel").disabled) el("modal").close();
+  if (el("modal").open && !el("cancel").disabled) shut();
   el("diagnose").replaceChildren();
   if (lastState) take(lastState);
   if (!el("overview").hidden && lastState) render(lastState);
@@ -1259,7 +1332,7 @@ function switchLanguage(code) {
     el("notify").replaceChildren();  // Built once otherwise, see renderNotify.
     renderSetup();
   }
-  if (!el("mix").hidden) showMix();
+  if (!el("mix").hidden) showMix([...el("mixForm").querySelectorAll(":checked")].map(check => check.value));
   if (!el("system").hidden && lastState) renderSystem(lastState);
   if (!el("access").hidden) showAccess(accessState);
 }
@@ -1271,7 +1344,7 @@ function showAccess(state = {claimed: true, ready: true}) {
   accessState = state;
   setupState = undefined;
   for (const id of ["setup", "overview", "mix", "system", "menu", "signOut"]) el(id).hidden = true;
-  if (el("modal").open) el("modal").close();
+  if (el("modal").open) shut();
   el("access").hidden = false;
   if (!state.claimed && !state.ready) {
     accessForm(t("access.closed"), t("access.closedHint"), [], [make("p", t("access.closedHelp")),

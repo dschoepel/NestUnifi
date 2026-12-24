@@ -53,15 +53,21 @@
       <section id="setup" hidden>
         <div class="section-head">
           <div>
-            <h1 data-i18n="setup.title">Set up NestUnifi</h1>
-            <p class="overview-status" data-i18n="setup.description">
-              Five steps, one time. NestUnifi handles everything it can automatically.
-            </p>
+            <h1 id="setupTitle"></h1>
+            <p class="overview-status" id="setupHint"></p>
           </div>
         </div>
-        <ol id="steps" class="steps"></ol>
-        <div id="backup" class="backup"></div>
-        <div id="notify" class="backup" hidden></div>
+        <div id="setupParts">
+          <div class="part">
+            <div id="linkIntro">
+              <h2 data-i18n="setup.linkTitle">Google link</h2>
+              <p id="linkHint"></p>
+            </div>
+            <ol id="steps" class="steps"></ol>
+          </div>
+          <div id="notify" class="part" hidden></div>
+          <div id="backup" class="part"></div>
+        </div>
       </section>
       <section id="system" hidden>
         <div class="section-head">
@@ -138,7 +144,7 @@
           </div>
           <button class="quiet" id="mixClose" data-i18n="nav.toOverview">Back to overview</button>
         </div>
-        <form id="mixForm" class="backup"></form>
+        <form id="mixForm" class="mix"></form>
       </section>
     </main>
     <dialog id="modal" aria-labelledby="modalTitle">

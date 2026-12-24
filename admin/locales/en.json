@@ -324,6 +324,7 @@
   "setup.progress": "{done} of {total} steps done. You only do this once.",
   "setup.done": "Done",
   "setup.open": "Open",
+  "setup.guide": "More about this step, and what to do about errors",
   "setup.finished": "Google is linked and your cameras are added.",
   "setup.linkTitle": "Google link",
   "setup.linkHint": "All five steps are done. Open one if NestUnifi asks you to repair the link, or to share another camera.",

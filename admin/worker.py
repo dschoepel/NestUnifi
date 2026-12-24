@@ -27,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves the
 import access
 import cast
 import google_api
+import health
 import mixer
 import webhooks
 from mixer import describe
@@ -42,6 +43,7 @@ VERSION = os.environ.get("NESTUNIFI_VERSION", "dev")
 REPOSITORY = os.environ.get("NESTUNIFI_REPOSITORY", "")
 RELEASE = re.compile(r"\d{4}\.\d{2}\.\d{2}")
 update_check = {"until": 0.0, "value": None}
+load = health.Load()
 ONVIF = PRIVATE / "onvif/config.yaml"
 MEDIA = PRIVATE / "media/mediamtx.yml"
 PENDING = PRIVATE / "admin/pending.json"
@@ -375,6 +377,7 @@ def status():
                 "parts": [display(c) for c in onvif["devices"] if c["uuid"] in cam["mix"]] if "mix" in cam else None,
                 "sound": None if "mix" in cam else sound(cam, live),
                 "since": seen.get("since") if live else None, "drops": seen.get("drops", 0),
+                "recorder": state.get("recorders", {}).get("cameras", {}).get(stream_path(cam)),
                 "width": profile["width"], "height": profile["height"], "motion": motion(private),
                 # The web process fetches the still from the camera's private listener, which it finds by this number.
                 "still": "/snapshot/" + private.rsplit(".", 1)[1] + ".jpg" if private else None}
@@ -1177,6 +1180,7 @@ def watch():
     state, checked, failure, fitted, measured = {}, 0.0, None, 0.0, set()
     while True:
         time.sleep(2)
+        load.sample(time.monotonic())
         try:
             settings = notices()
             def send(event, title, text, camera_name=None):
@@ -1219,7 +1223,7 @@ def diagnose():
         if path.exists():
             lines += path.read_text(errors="replace").splitlines()
     log = []
-    for line in lines[-300:]:
+    for line in health.joined(lines)[-600:]:
         for secret in hidden:
             line = line.replace(secret, "***")
         log.append(re.sub(r"://[^/@\s]+@", "://***@", line)[:300])
@@ -1227,6 +1231,8 @@ def diagnose():
     supervisor = read(STATE)
     return {"nestunifi": "diagnose", "version": VERSION, "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "services": {k: supervisor.get(k) for k in ("bridge", "idle", "media", "web")},
+            "running": supervisor.get("services", {}), "load": load.now(time.monotonic()),
+            "recorder_left_together": supervisor.get("recorders", {}).get("together", []),
             "google": state["google"], "link_expires": state["link_expires"], "events": state["events"],
             "update": state["update"], "setup": {k: setup_now[k] for k in ("client", "cloud", "linked", "cameras")},
             "notify": {"on": bool(notices()["url"]), "events": notices()["events"], "health": notices()["health"]},

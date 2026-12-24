@@ -3,10 +3,13 @@ package onvif
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -107,6 +110,9 @@ func TestMotionPullPoints(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer stream.Close()
+	var said strings.Builder
+	log.SetOutput(&said)
+	defer log.SetOutput(os.Stderr)
 	counted := first.Watched(stream)
 	dialed, err := net.Dial("tcp4", stream.Addr().String())
 	if err != nil {
@@ -124,6 +130,15 @@ func TestMotionPullPoints(t *testing.T) {
 	dialed.Close()
 	if state := motion(); state.Viewers != 0 {
 		t.Fatal("closed stream still counted", state)
+	}
+	// The supervisor reads these lines. A second connection beside the first is not worth one.
+	first.events.watching(1)
+	first.events.watching(1)
+	first.events.watching(-1)
+	first.events.watching(-1)
+	if got := regexp.MustCompile(`recorder connections: \d+`).FindAllString(said.String(), -1); strings.Join(got, ",") !=
+		"recorder connections: 1,recorder connections: 0,recorder connections: 1,recorder connections: 0" {
+		t.Fatal("recorder connections not reported", got)
 	}
 	first.opts.SnapshotFunc = func(context.Context, string) ([]byte, string, error) { return []byte("JPEG"), "image/jpeg", nil }
 	still, err := http.Get("http://" + ln.Addr().String() + "/trigger/snapshot")

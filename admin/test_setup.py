@@ -425,7 +425,10 @@ class Wizard(unittest.TestCase):
         with patch.multiple(worker, STATE=Path("status.json"), LOG=Path("log.txt"), source_live=lambda cam: True,
                             newer_version=lambda: None, motion=lambda address: None):
             worker.replace(worker.STATE, {"cameras": {cam["uuid"]: {"online": True, "ip": "192.168.1.40"}},
-                                          "bridge": True, "idle": False, "media": True, "web": True})
+                                          "bridge": True, "idle": False, "media": True, "web": True,
+                                          "services": {"media": {"since": 5, "restarts": 1}},
+                                          "recorders": {"cameras": {worker.stream_path(cam): {"since": 9, "drops": 2}},
+                                                        "together": [{"at": 8, "cameras": 2}]}})
             worker.LOG.with_suffix(".old").write_text("oud\n")
             worker.LOG.write_text("publishing to rtsp://bridge:%s@127.0.0.1:8554/cam-x\nreader tuin-camera-1 accepted\n"
                                   "token refresh\nrtsp://other:pass@host/x\n" % media["authInternalUsers"][0]["pass"])
@@ -439,6 +442,9 @@ class Wizard(unittest.TestCase):
         self.assertEqual((report["services"], report["google"], report["setup"]),
                          ({"bridge": True, "idle": False, "media": True, "web": True}, "ok",
                           {"client": True, "cloud": True, "linked": True, "cameras": 1}))
+        self.assertEqual((report["running"], report["recorder_left_together"], report["cameras"][0]["recorder"]),
+                         ({"media": {"since": 5, "restarts": 1}}, [{"at": 8, "cameras": 2}], {"since": 9, "drops": 2}))
+        self.assertEqual(report["load"].keys(), {"cpu_percent_of_one_core", "seconds", "cores", "memory_mb"})
         self.assertEqual(report["notify"], {"on": True, "events": ["chime"], "health": True})
         self.assertEqual((report["cameras"][0]["name"], report["cameras"][0]["ip"], report["cameras"][0]["live"]), ("Tuin", "192.168.1.40", True))
         self.assertFalse({"id", "username", "still"} & report["cameras"][0].keys())

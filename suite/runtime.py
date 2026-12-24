@@ -11,6 +11,9 @@ import threading
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves the script directory out
+import health
+
 APP = Path("/app")
 SOURCE = Path("private/onvif/config.yaml")
 # The last address each camera had. After a restart it asks the router for the same one, so Protect finds it again.
@@ -30,6 +33,10 @@ log_lock = threading.Lock()
 SESSION = re.compile(r'session state changed camera=(?:"([^"]*)"|(\S+)) state=(\w+)')
 VIDEO = ("live", "renewing")
 sessions = {}  # Per camera, by its name in the bridge: the state, since when there is video, how often it stopped.
+# What a camera service prints when the first recorder connection opens and when the last one closes.
+VIEWERS = re.compile(r"recorder connections: (\d+)")
+recorders = health.Recorders()
+services = health.Services()
 GROUP = "239.255.255.250"
 stopping = False
 
@@ -71,6 +78,7 @@ def session(line):
             entry["since"] = int(time.time())
         if had and not has:
             entry["drops"] += 1
+            recorders.interrupted("cam-" + re.sub("[^a-z0-9]+", "-", (found[1] or found[2]).lower()).strip("-"), time.time())
         entry["state"] = found[3]
 
 
@@ -165,6 +173,10 @@ def device_config(cam):
     return {"server": {"discovery": True}, "web": {"enabled": False}, "devices": [device]}
 
 
+def stream(cam):
+    return cam["streams"][0]["rtsp"].rsplit("/", 1)[1]
+
+
 class Endpoint:
     def __init__(self, cam, motion_ip, lan):
         self.cam = cam
@@ -175,18 +187,35 @@ class Endpoint:
         self.path = Path("/run/endpoints") / (self.dev + ".json")
         self.lease = LEASES / self.dev
         self.hostname = "nest-" + re.sub("[^a-z0-9]+", "-", cam["name"].lower()).strip("-")
-        self.dhcp = self.server = None
+        self.dhcp = self.server = self.link = None
         self.address = ""
-        self.online = False
+        self.online = self.crashed = False
         self.retry = 0
         self.configure(cam, motion_ip)
 
-    def configure(self, cam, motion_ip):
+    def halt(self):
+        """Stop the camera service. The connections that end with it say nothing about the recorder."""
+        self.link = None
+        if self.server:
+            recorders.forget(self.stream)
         stop(self.server)
         self.server = None
         self.online = False
+
+    def listener(self):
+        """Follows one run of the camera service, and no longer once that run is stopped."""
+        link = self.link = object()
+        def heard(line):
+            found = VIEWERS.search(line)
+            if found and self.link is link:
+                recorders.heard(self.stream, int(found[1]), time.time())
+        return heard
+
+    def configure(self, cam, motion_ip):
+        self.halt()
         self.retry = 0
         self.cam = cam
+        self.stream = stream(cam)
         self.motion_ip = motion_ip
         atomic(self.path, json.dumps(device_config(cam)), 0o440, self.uid)
 
@@ -206,10 +235,10 @@ class Endpoint:
         address = self.lease.read_text() if self.lease.exists() else ""
         if address and address != self.address:
             remember(mac, address)
-        if address != self.address or self.server and self.server.poll() is not None:
-            stop(self.server)
-            self.server = None
-            self.online = False
+        crashed = self.server is not None and self.server.poll() is not None
+        self.crashed = self.crashed or crashed
+        if address != self.address or crashed:
+            self.halt()
         self.address = address
         if not address or (not self.server and time.monotonic() < self.retry):
             return
@@ -218,8 +247,10 @@ class Endpoint:
             with discovery_socket(self.dev, address) as sock:
                 env = dict(os.environ, ONVIF_ADVERTISE_IP=address, DISCOVERY_FD=str(sock.fileno()),
                            NEST_MOTION_IP=self.motion_ip)
-                self.server = spawn(["nest-camera", "-config", self.path], self.uid,
+                self.server = spawn(["nest-camera", "-config", self.path], self.uid, self.listener(),
                                     env=env, pass_fds=(sock.fileno(),))
+                services.started(self.stream, time.time(), self.crashed)
+                self.crashed = False
         if not self.online:
             try:
                 with socket.create_connection((address, 80), timeout=.3):
@@ -228,7 +259,8 @@ class Endpoint:
                 pass
 
     def close(self):
-        stop(self.server)
+        self.halt()
+        services.gone(self.stream)
         stop(self.dhcp)
         if (Path("/sys/class/net") / self.dev).exists():
             subprocess.run(["/app/lease.py", "deconfig"], env=dict(os.environ, interface=self.dev), check=False)
@@ -252,20 +284,27 @@ def loop():
     first_account = {k: os.environ.pop(k, "") for k in ("NESTUNIFI_ADMIN_USER", "NESTUNIFI_ADMIN_PASSWORD")}
     bridge = media = web = worker = None
     cams = {}
-    prior_status = prior_source = bridge_version = None
+    prior_status = prior_source = prior_media = bridge_version = None
     cameras = 0
     try:
         management, lan = networks()
         while not stopping:
             # The worker writes the configuration of a new installation before anything else can start.
             if worker is None or worker.poll() is not None:
+                services.started("worker", time.time(), worker is not None)
                 worker = spawn(["python3", "-IB", "/app/worker.py"], env=dict(os.environ, **first_account))
             if not (BRIDGE.exists() and MEDIA.exists() and SOURCE.exists()):
                 time.sleep(1)
                 continue
             if media is None or media.poll() is not None:
+                services.started("media", time.time(), media is not None)
+                recorders.interrupted(None, time.time())  # Every stream ended with it.
                 media = spawn(["mediamtx", "/media-config/mediamtx.yml"], 10002,
                               env=dict(os.environ, MTX_RTSPADDRESS="127.0.0.1:8554", MTX_HLSADDRESS="127.0.0.1:8888"))
+            media_version = MEDIA.stat().st_mtime_ns
+            if media_version != prior_media:  # The media server reads a change by itself, and may close streams for it.
+                recorders.interrupted(None, time.time())
+                prior_media = media_version
             version = BRIDGE.stat().st_mtime_ns
             bridge_changed = version != bridge_version
             if bridge_changed:
@@ -274,12 +313,19 @@ def loop():
             # The bridge exits without a Google link or a camera that is not paused. Until then there is nothing to run.
             idle = not cameras or not TOKENS.exists()
             if idle or bridge_changed or bridge is None or bridge.poll() is not None:
+                if bridge is not None:
+                    recorders.interrupted(None, time.time())
+                if idle:
+                    services.gone("bridge")
+                else:
+                    services.started("bridge", time.time(), not bridge_changed and bridge is not None)
                 stop(bridge)
                 EVENTS.unlink(missing_ok=True)  # What the previous bridge knew says nothing about the next one.
                 sessions.clear()
                 bridge = None if idle else spawn(["nest-bridge", "-config=/config/config.yaml", "-tokens=/config/tokens.json", "serve"],
                                                  10001, session, env=dict(os.environ, NEST_EVENTS_STATUS=str(EVENTS)))
             if web is None or web.poll() is not None:
+                services.started("web", time.time(), web is not None)
                 # Only the admin page is reachable from outside, on the network Docker publishes the port from.
                 web = spawn(["python3","-IB","/app/web.py"], 10004, env=dict(
                     os.environ, NESTUNIFI_LISTEN=management+":8080",
@@ -287,6 +333,9 @@ def loop():
             raw = SOURCE.read_bytes()
             if raw != prior_source or bridge_changed:
                 devices = {c["uuid"]:c for c in json.loads(raw)["devices"] if not c.get("paused")}
+                streams = {key: stream(cam) for key, cam in devices.items()}
+                # A combined picture depends on the video of its parts, any other camera only on its own.
+                recorders.sources = {stream(cam): {streams.get(part) for part in cam["mix"]} for cam in devices.values() if "mix" in cam}
                 config = json.loads(BRIDGE.read_bytes())
                 motion_ips = {c["onvif"]["mac"].lower(): c["onvif"]["ip"] for c in config["cameras"]
                               if config.get("events", {}).get("onvif") and c.get("event") is not None}
@@ -308,7 +357,8 @@ def loop():
             status = {"revision":hashlib.sha256(raw).hexdigest(), "bridge":bridge is not None and bridge.poll() is None,
                       "idle":idle, "media":media.poll() is None, "web":web.poll() is None, "bridge_version":bridge_version,
                       "cameras":{k:{"online":c.online, "ip":c.address} for k,c in cams.items()},
-                      "streams":{name:dict(entry) for name, entry in list(sessions.items())}}
+                      "streams":{name:dict(entry) for name, entry in list(sessions.items())},
+                      "recorders":recorders.summary(time.time()), "services":services.summary()}
             if status != prior_status:
                 atomic(STATUS, json.dumps(status))
                 prior_status = status

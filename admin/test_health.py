@@ -20,14 +20,14 @@ class Recorders(unittest.TestCase):
     def test_a_recorder_that_lets_go_is_counted_with_how_long_it_was_away(self):
         self.seen.heard("cam-a", 1, 1000)
         self.assertEqual(self.seen.summary(1001)["cameras"]["cam-a"],
-                         {"since": 1000, "drops": 0, "interrupted": 0, "last": None, "away": None})
+                         {"since": 1000, "drops": 0, "interrupted": 0, "last": None, "away": None, "repeated": False})
         self.leave("cam-a", 1100, 1105)
         self.assertEqual(self.seen.summary(1106)["cameras"]["cam-a"],
-                         {"since": 1105, "drops": 1, "interrupted": 0, "last": 1100, "away": 5})
+                         {"since": 1105, "drops": 1, "interrupted": 0, "last": 1100, "away": 5, "repeated": False})
         self.leave("cam-a", 1200)
         self.assertEqual(self.seen.summary(1202)["cameras"]["cam-a"]["drops"], 1)  # What caused it may still be told.
         self.assertEqual(self.seen.summary(1204)["cameras"]["cam-a"],
-                         {"since": None, "drops": 2, "interrupted": 0, "last": 1200, "away": None})
+                         {"since": None, "drops": 2, "interrupted": 0, "last": 1200, "away": None, "repeated": False})
         self.assertEqual(self.seen.summary(1106 + 86400)["cameras"]["cam-a"]["drops"], 1)
         self.assertEqual(self.seen.summary(1300 + 86400)["cameras"], {})
 
@@ -67,6 +67,14 @@ class Recorders(unittest.TestCase):
         self.leave("cam-b", 1300)
         self.leave("cam-a", 1304)
         self.assertEqual(self.seen.summary(1400)["together"], [{"at": 1100, "cameras": 2}, {"at": 1300, "cameras": 2}])
+
+    def test_one_camera_that_keeps_losing_its_recorder_is_told_apart(self):
+        for stream, times in (("cam-a", (1100, 1300, 1500)), ("cam-b", (1200, 1400))):
+            self.seen.heard(stream, 1, 1000)
+            for at in times:
+                self.leave(stream, at, at + 30)
+        self.assertEqual({stream: seen["repeated"] for stream, seen in self.seen.summary(1600)["cameras"].items()},
+                         {"cam-a": True, "cam-b": False})
 
     def test_three_times_within_an_hour_is_repeated_for_the_hour_after(self):
         at = lambda *times: [{"at": time, "cameras": 2} for time in times]

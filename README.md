@@ -128,12 +128,13 @@ De naam van de interface vind je met `ip -4 route show default`, achter het woor
   haar hervat. Naam, adres en wachtwoord blijven bewaard.
 - **Waar zit het probleem?** Onder elke camera loopt een lijn van Nest via NestUnifi naar Protect. Ze breekt waar het
   misgaat, en de tekst eronder zegt wat er mis is. De pagina houdt zichzelf bij zolang ze openstaat.
-- **Toestand.** De pagina Toestand vertelt meer: per camera of het beeld van
+- **Toestand.** Het menu toont hoeveel punten aandacht vragen. De pagina Toestand zegt bij elk wat je kunt doen, en
+  vertelt meer: per camera of het beeld van
   Google loopt en hoe vaak Protect losliet, en voor NestUnifi zelf de koppeling met Google, herstarts en
   belasting. Laat Protect meerdere camera's tegelijk los, dan ligt het waarschijnlijk aan Protect. Gebeurt
   dat drie keer binnen een uur, dan hoor je dat via de webhook, bij de storingen. De telling begint opnieuw met
   de container.
-- **Een probleem melden.** Op de pagina Installatie download je een diagnosebestand met de versie, de toestand van elk
+- **Een probleem melden.** Onderaan de pagina Toestand download je een diagnosebestand met de versie, de toestand van elk
   onderdeel en de laatste logregels. Wachtwoorden en sleutels staan er niet in; namen en netwerkadressen van je
   camera's wel.
 - **Bijwerken:** draai `sh install.sh` opnieuw. Het haalt de nieuwste versie op; je instellingen blijven staan.

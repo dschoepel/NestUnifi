@@ -122,6 +122,11 @@ function journey(cam, state) {
   return at("ok", "ok", !motion ? "" : motion.active ? t("card.motionNow") : !motion.listeners ? t("card.protectNoMotion")
     : motion.last ? t("card.motionAt", {time: when(motion.last)}) : t("card.motionNone"));
 }
+// Drawing a list again replaces its buttons. This gives the focus back to the button that had it.
+function focusKept(box) {
+  const key = box.contains(document.activeElement) ? document.activeElement.dataset.key : undefined;
+  return () => { if (key) [...box.querySelectorAll("button")].find(btn => btn.dataset.key === key)?.focus(); };
+}
 function signalLine({nest, protect}) {
   const line = make("div", undefined, "line"), said = {ok: t("card.lineOk"), broken: t("card.lineBroken"), waiting: t("card.lineWaiting")};
   line.setAttribute("role", "img");
@@ -140,13 +145,15 @@ function cardButton(cam, role, title, symbol, fn) {
 }
 // The camera's latest image, which also opens the live view. Its text shows as long as there is no image.
 // A mix shows the images of its cameras, in the places they have in its picture.
-function picture(cam) {
+function picture(cam, opens = true) {
   const frame = make("div", undefined, "still");
   const parts = cam.parts ? cam.parts.map(name => devices.find(c => c.name === name)) : [cam];
   frame.append(make("p", cam.paused ? t("card.paused") : t("card.noPicture")));
   if (!cam.live) return frame;
-  frame.classList.add("open");
-  frame.onclick = () => watch(cam);
+  if (opens) {
+    frame.classList.add("open");
+    frame.onclick = () => watch(cam);
+  }
   const tiles = make("div", undefined, parts.length > 1 ? "tiles" : undefined);
   for (const part of parts) {
     const still = make("img");
@@ -163,8 +170,8 @@ function picture(cam) {
   return frame;
 }
 function renderDevices() {
-  const list = el("devices"), withStills = devices.some(c => c.still && c.live);
-  const focused = list.contains(document.activeElement) ? document.activeElement.dataset.key : undefined;
+  const list = el("devices"), withStills = devices.some(c => c.still);
+  const refocus = focusKept(list);
   list.replaceChildren();
   for (const cam of devices.filter(c => !filter || c.kind === filter)) {
     const card = make("article", undefined, "device"), way = journey(cam, lastState);
@@ -190,77 +197,133 @@ function renderDevices() {
   }
   list.classList.toggle("single", list.children.length === 1);
   for (const btn of el("filters").children) btn.setAttribute("aria-pressed", String(btn.value === filter));
-  if (focused) [...list.querySelectorAll("button")].find(btn => btn.dataset.key === focused)?.focus();
+  refocus();
 }
-// What Google's answer about the stored link means, and which setup step repairs it: the keys of the message and
-// of the repair button, and the step.
+// What Google's answer about the stored link means, and which setup step repairs it: the keys of the title, the message
+// and the repair button, and the step.
 const linkProblems = {
-  revoked: ["health.revoked", "health.relink", 3],
-  client: ["health.client", "health.updateClient", 0],
-  unreachable: ["health.unreachable", null, null]
+  none: ["system.googleNone", "problem.unlinked", "health.relink", 3],
+  revoked: ["problem.revoked", "health.revoked", "health.relink", 3],
+  client: ["problem.client", "health.client", "health.updateClient", 0],
+  unreachable: ["problem.unchecked", "health.unreachable", null, null]
 };
 // What the bridge reports about Google's event subscription. Connecting Google Cloud again repairs each of them.
 const eventProblems = {
-  denied: ["health.eventsDenied", "health.reconnect", 1],
-  missing: ["health.eventsMissing", "health.reconnect", 1],
-  key: ["health.eventsKey", "health.reconnect", 1]
+  denied: ["problem.events", "health.eventsDenied", "health.reconnect", 1],
+  missing: ["problem.events", "health.eventsMissing", "health.reconnect", 1],
+  key: ["problem.events", "health.eventsKey", "health.reconnect", 1]
 };
-// The one thing that most needs attention: a broken link first, then one that is about to end, then missing events.
-// Gives the message, the repair button's text and the step that repairs it.
+// Without a link no camera gets video, whatever else is wrong.
+const linkBroken = ({google}) => !google || google === "revoked" || google === "client";
+// What most needs attention at Google: a broken link first, then one that is about to end, then missing events.
 function attention({google, link_expires, events}) {
-  const problem = linkProblems[google] || (link_expires * 1000 > Date.now()
-    ? ["health.expires", "health.toStep1", 0] : eventProblems[events]);
+  const problem = linkProblems[google || "none"] || (link_expires * 1000 > Date.now()
+    ? ["problem.expires", "health.expires", "health.toStep1", 0] : eventProblems[events]);
   if (!problem) return undefined;
-  const [text, fix, step] = problem;
-  return [t(text, {date: when(link_expires * 1000)}), fix ? t(fix) : "", step];
+  const [title, text, fix, step] = problem;
+  return {title: t(title), text: t(text, {date: when(link_expires * 1000)}), fix: fix ? t(fix) : "", step};
+}
+// The cameras that need a look, each with where its video stops. A combined view only counts by itself: not when it
+// waits for a camera that is already in the list.
+function faulty(state) {
+  const all = state.cameras.map(cam => [cam, journey(cam, state)]).filter(([, way]) => way.fault), names = all.map(([cam]) => cam.name);
+  return all.filter(([cam, way]) => way.nest !== "broken" || !cam.parts?.some(name => names.includes(name)));
+}
+const bridgeDown = (state, faults) => !state.bridge && !linkBroken(state) && faults.some(([, way]) => way.nest === "broken");
+// Protect let go of everything at once, which is one problem and not one per camera.
+function noneConnected(state, faults) {
+  const active = state.cameras.filter(cam => !cam.paused);
+  return active.length > 1 && active.length === faults.length && faults.every(([cam, way]) => cam.online && way.protect === "broken");
+}
+// Everything that needs a look now or keeps coming back, the worst first: a title, what to do, and a button for it.
+function problems(state) {
+  const found = [], link = attention(state), faults = faulty(state), {system, cameras} = state;
+  const add = (title, text, action) => found.push({title, text, action});
+  const repair = () => add(link.title, link.text, link.fix && [link.fix, () => openSetup(link.step), true]);
+  if (!cameras.length) return found;
+  const nestDown = linkBroken(state) || bridgeDown(state, faults);
+  if (linkBroken(state)) repair();
+  else if (bridgeDown(state, faults)) add(t("overview.bridgeStopped"), t("problem.bridge"));
+  if (noneConnected(state, faults)) add(t("problem.noneConnected"), t("problem.noneConnectedHint"));
+  else for (const [cam, way] of faults) {
+    const {name} = cam;
+    if (way.nest === "broken") {
+      if (nestDown) continue;
+      if (cam.parts) add(t("problem.noParts", {name}), t("problem.noPartsHint"));
+      else add(t("problem.noNest", {name}), t("problem.noNestHint"), [t("action.test"), () => test(cam), true]);
+    } else if (!cam.online) add(t("problem.offNetwork", {name}), t("problem.offNetworkHint"));
+    else if (cam.recorder?.last) add(t("problem.left", {name}), t("problem.leftHint", {time: when(cam.recorder.last * 1000)}));
+    else add(t("problem.missing", {name}), t("problem.missingHint", {username: cam.username}));
+  }
+  if (system.repeated) add(t("overview.repeats"), t("problem.repeatsHint"), [t("problem.notify"), showNotify]);
+  else for (const cam of cameras) if (cam.recorder?.repeated && !cam.paused) add(t("problem.repeatsOne", {name: cam.name}), t("problem.repeatsOneHint"));
+  if (link && !linkBroken(state)) repair();
+  return found;
 }
 let repairStep = null, lastState = null;
-// The page's title: that everything works, or what needs attention first. Gives the title, what is below it, and
-// whether Health tells more.
+// What to say while nothing is wrong but not everything runs either: a title and what is below it.
+function resting(state) {
+  const active = state.cameras.filter(cam => !cam.paused);
+  if (!state.cameras.length) return [t("overview.none"), t("overview.noneHint")];
+  if (!active.length) return [t("overview.allPaused"), t("overview.allPausedHint")];
+  if (active.every(cam => journey(cam, state).protect === "ok")) return undefined;
+  return state.system.starting ? [t("overview.starting"), t("overview.startingHint")] : [t("overview.unknown"), t("overview.unknownHint")];
+}
+// The title of the cameras page: that everything works, or what needs attention first. Gives the title, what is below
+// it, and whether Health tells more.
 function headline(state) {
-  const {cameras, system} = state, active = cameras.filter(cam => !cam.paused);
-  const ways = active.map(cam => journey(cam, state)), faults = active.filter((_, i) => ways[i].fault);
-  const resting = cameras.length - active.length, paused = resting ? t("overview.paused", {count: resting}) : "";
-  if (!cameras.length) return [t("overview.none"), [t("overview.noneHint")]];
-  if (!active.length) return [t("overview.allPaused"), [t("overview.allPausedHint")]];
-  if (state.google === "revoked" || state.google === "client") return [t("overview.google"), []];
-  if (!state.bridge && faults.length) return [t("overview.bridgeStopped"), [t("overview.bridgeHint")], true];
+  const {cameras, system} = state, active = cameras.filter(cam => !cam.paused), link = attention(state);
+  const faults = faulty(state), quiet = resting(state), paused = cameras.length - active.length;
+  if (!active.length) return [quiet[0], [quiet[1]]];
+  if (linkBroken(state)) return [link.title, []];
+  if (bridgeDown(state, faults)) return [t("overview.bridgeStopped"), [t("overview.bridgeHint")], true];
+  if (noneConnected(state, faults)) return [t("problem.noneConnected"), [t("problem.noneConnectedHint")], true];
   const also = system.repeated ? t("overview.repeatsToo") : "";
-  if (faults.length === 1) return [t("overview.oneFault", {name: faults[0].name}), [ways.find(way => way.fault).text, also], true];
+  if (faults.length === 1) return [t("overview.oneFault", {name: faults[0][0].name}), [faults[0][1].text, also], true];
   if (faults.length) {
-    const names = new Intl.ListFormat(lang === "nl" ? "nl-NL" : "en-US").format(faults.map(cam => cam.name));
+    const names = new Intl.ListFormat(lang === "nl" ? "nl-NL" : "en-US").format(faults.map(([cam]) => cam.name));
     return [t("overview.faults", {count: faults.length}), [names + ".", also], true];
   }
   if (system.repeated) return [t("overview.repeats"), [t("overview.repeatsHint")], true];
-  if (attention(state)) return [t("overview.google"), []];
-  if (ways.some(way => way.protect !== "ok")) {
-    return system.starting ? [t("overview.starting"), [t("overview.startingHint"), paused]] : [t("overview.unknown"), [t("overview.unknownHint"), paused]];
-  }
-  return [active.length === 2 ? t("overview.liveBoth") : t("overview.live", {count: active.length}), [t("overview.liveHint"), paused]];
+  const dropped = active.find(cam => cam.recorder?.repeated);
+  if (dropped) return [t("problem.repeatsOne", {name: dropped.name}), [t("overview.repeatsHint")], true];
+  if (link) return [link.title, []];
+  const rest = paused ? t("overview.paused", {count: paused}) : "";
+  if (quiet) return [quiet[0], [quiet[1], rest]];
+  return [active.length === 2 ? t("overview.liveBoth") : t("overview.live", {count: active.length}), [t("overview.liveHint"), rest]];
 }
 // Changes a text only when it differs, so a screen reader announces only news.
 function say(node, text) {
   if (node.textContent !== text) node.textContent = text;
 }
-function render(state) {
+// Keeps the newest state, and shows in the menu how many things need a look.
+function take(state) {
   lastState = state;
-  const {cameras, update} = state;
-  el("update").hidden = !update;
-  el("update").textContent = update ? t("update.available", {version: update}) : "";
+  devices = state.cameras;
+  const count = problems(state).length;
+  el("healthCount").hidden = !count;
+  el("healthCount").textContent = count;
+  if (count) el("menuHealth").setAttribute("aria-label", t("nav.healthCount", {count}));
+  else el("menuHealth").removeAttribute("aria-label");
+  for (const id of ["update", "systemUpdate"]) {
+    el(id).hidden = !state.update;
+    say(el(id), state.update ? t("update.available", {version: state.update}) : "");
+  }
+}
+function render(state) {
+  take(state);
   const problem = attention(state);
   el("health").hidden = !problem;
   if (problem) {
-    const [text, fix, step] = problem;
-    say(el("healthText"), text);
-    el("healthFix").textContent = fix;
-    repairStep = step;
-    el("healthFix").hidden = step === null;
+    say(el("healthText"), problem.text);
+    el("healthFix").textContent = problem.fix;
+    repairStep = problem.step;
+    el("healthFix").hidden = repairStep === null;
   }
   const [title, below, more] = headline(state);
   say(el("headline"), title);
   say(el("overviewText"), below.filter(Boolean).join(" "));
   el("overviewMore").hidden = !more;
-  devices = cameras;
   if (!devices.some(c => c.kind === filter)) filter = "";
   // Choosing a kind of device only makes sense with more than one of them.
   const filters = el("filters"), present = Object.keys(kinds).filter(kind => devices.some(c => c.kind === kind));
@@ -274,34 +337,39 @@ function render(state) {
   }));
   renderDevices();
 }
-const inSight = () => !document.hidden && !el("overview").hidden && el("access").hidden && !el("modal").open;
-// The stills follow the cameras while the overview is in sight. A camera makes a new one at most every ten seconds.
+const inSight = () => !document.hidden && el("access").hidden && !el("modal").open;
+// The stills follow the cameras while they are in sight. A camera makes a new one at most every ten seconds.
 setInterval(() => {
   if (!inSight()) return;
   const moment = stills = Date.now();  // One for all, so a camera that is also in a mix is fetched once.
-  for (const still of document.querySelectorAll(".still img[data-source]")) {
+  for (const still of document.querySelectorAll("section:not([hidden]) .still img[data-source]")) {
     const next = new Image();
     next.onload = () => { still.src = next.src; still.style.visibility = ""; };
     next.src = still.dataset.source + "?" + moment;
   }
 }, 15000);
-// So does what the page says about them. It is drawn again only when something in it changed.
+// So does what the page says about them, on every page, because the menu counts the problems. What is in sight is drawn
+// again only when something in it changed.
 let unreachable = false;
 async function follow() {
-  if (!inSight() || !lastState || el("refresh").disabled) return;
-  const turn = visit, epoch = modalEpoch, before = lastState;
+  if (!inSight() || !lastState || el("refresh").disabled || el("systemRefresh").disabled) return;
+  const notice = el("system").hidden ? "notice" : "systemNotice", turn = visit, epoch = modalEpoch, before = lastState;
   const current = () => turn === visit && epoch === modalEpoch && before === lastState && inSight();
   try {
     const state = await api("list");
     if (!current()) return;
-    if (unreachable) message("notice");
+    if (unreachable) message(notice);
     unreachable = false;
     const shown = ({system: {load, ...system}, ...rest}) => JSON.stringify([system, rest]);
-    if (shown(state) !== shown(lastState)) render(state);
+    const same = shown(state) === shown(lastState);
+    if (same) say(el("systemParts").querySelector("#load") || make("p"), loadText(state.system.load));
+    else if (!el("overview").hidden) render(state);
+    else if (!el("system").hidden) renderSystem(state);
+    else take(state);
   } catch (e) {
     if (!current()) return;
     unreachable = true;
-    message("notice", e.message, true);
+    message(notice, e.message, true);
   }
 }
 setInterval(follow, 30000);
@@ -919,30 +987,37 @@ function renderBackup(s) {
     box.append(make("h2", t("backup.moveTitle")), make("p", t("backup.moveExplain")), pick, file, note);
     return;
   }
-  // A button that asks the server for a file and hands it to the browser.
-  const download = (title, action, name) => {
-    const btn = button(title, async () => {
-      btn.disabled = true;
-      note.classList.remove("error");
-      note.textContent = "";
-      try {
-        const link = make("a");
-        link.href = URL.createObjectURL(new Blob([JSON.stringify(await api(action), null, 2)], {type: "application/json"}));
-        link.download = "nestunifi-" + name + "-" + new Date().toISOString().slice(0, 10) + ".json";
-        document.body.append(link);
-        link.click();
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-      } catch (e) { failed(e); }
-      finally { btn.disabled = false; }
-    });
-    btn.className = "quiet";
-    return btn;
-  };
-  box.append(make("h2", t("backup.title")), make("p", t("backup.explain")),
-    download(t("backup.download"), "backup", "backup"),
-    make("h2", t("backup.helpTitle")), make("p", t("backup.helpExplain")),
-    download(t("backup.diagnose"), "diagnose", "diagnose"), note);
+  box.append(make("h2", t("backup.title")), make("p", t("backup.explain")), download(t("backup.download"), "backup", note), note);
+  // Without a link there is no menu, so Health and its diagnostics are out of reach.
+  if (!s.linked) box.append(...diagnostics());
+}
+// A button that asks the server for a file and hands it to the browser.
+function download(title, action, note) {
+  const btn = button(title, async () => {
+    btn.disabled = true;
+    note.classList.remove("error");
+    note.textContent = "";
+    try {
+      const link = make("a");
+      link.href = URL.createObjectURL(new Blob([JSON.stringify(await api(action), null, 2)], {type: "application/json"}));
+      link.download = "nestunifi-" + action + "-" + new Date().toISOString().slice(0, 10) + ".json";
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    } catch (e) {
+      note.textContent = e.message;
+      note.classList.add("error");
+    } finally { btn.disabled = false; }
+  });
+  btn.className = "quiet";
+  return btn;
+}
+function diagnostics() {
+  const text = make("div"), note = make("p", undefined, "message");
+  note.setAttribute("role", "status");
+  text.append(make("h2", t("backup.helpTitle")), make("p", t("backup.helpExplain")), note);
+  return [text, download(t("backup.diagnose"), "diagnose", note)];
 }
 // Several cameras side by side in one picture, with the sound of all of them in one track: first to look at, then
 // as a camera of its own that Protect can adopt.
@@ -990,64 +1065,118 @@ function showMix() {
   };
   show("mix");
 }
-// How everything is doing: NestUnifi itself, then for each camera Google's side and Protect's. What needs a look
-// stands out in color, and says so in words.
+// How everything is doing: first what needs a look, then along the way from Nest through NestUnifi to Protect, for all
+// cameras together and for each. A stretch is "ok", "broken" or "waiting", as in a camera's line. Its first text says
+// how it is now; what lies in the past stands below it.
 function duration(seconds) {
   return seconds < 120 ? t("system.seconds", {count: seconds}) : t("system.minutes", {count: Math.round(seconds / 60)});
 }
-function facts(title, rows) {
-  const box = make("div", undefined, "backup"), list = make("dl", undefined, "facts");
-  for (const [name, texts, attention] of rows) {
-    list.append(make("dt", name), make("dd", texts.filter(Boolean).join(" "), attention ? "attention" : undefined));
+function stretch(place, way, texts) {
+  const cell = make("div", undefined, "stretch " + way), [first, ...more] = texts.filter(Boolean);
+  cell.append(make("span", place, "place"), make("p", first, "state"), ...more.map(text => typeof text === "string" ? make("p", text) : text));
+  return cell;
+}
+function lane(first, ...stretches) {
+  const row = make("section", undefined, "lane");
+  row.append(first, ...stretches);
+  return row;
+}
+function loadText({cpu_percent_of_one_core: percent, cores, memory_mb: size}) {
+  return [percent === null ? "" : t("system.processor", {percent: Math.round(percent), cores}),
+    size === null ? "" : t("system.memory", {size})].filter(Boolean).join(" · ") || t("system.loadUnknown");
+}
+// When Protect dropped several cameras at once, on the last 24 hours.
+function moments(events) {
+  const box = make("div", undefined, "moments"), track = make("div"), ends = make("div"), now = Math.max(Date.now() / 1000, events.at(-1).at);
+  box.setAttribute("aria-hidden", "true");  // The texts beside it say the same.
+  for (const {at} of events) {
+    const mark = make("i");
+    mark.style.left = Math.max(0, 100 - (now - at) / 864) + "%";
+    track.append(mark);
   }
-  box.append(make("h2", title), list);
+  ends.append(make("span", t("system.dayAgo")), make("span", t("system.now")));
+  box.append(track, ends);
   return box;
 }
-function cameraFacts(cam) {
-  if (cam.paused) return facts(cam.name, [[t("system.video"), [t("card.paused")]]]);
-  const seen = cam.recorder || {drops: 0, interrupted: 0}, rows = [];
-  rows.push([t("system.video"), [cam.live === null ? t("card.liveUnknown") : !cam.live ? t("card.noSource") : !cam.since ? t("card.live")
-    : cam.drops ? t("settings.sinceDrops", {time: when(cam.since * 1000), count: cam.drops}) : t("settings.sinceClean", {time: when(cam.since * 1000)})],
-  !cam.live || cam.drops]);
-  rows.push([t("system.recorder"), [
-    seen.since ? t("system.connected", {time: when(seen.since * 1000)}) : t("system.notConnected"),
-    seen.drops ? t("system.left", {count: seen.drops}) : t("system.neverLeft"),
-    seen.drops ? seen.away === null ? t("system.lastLeft", {time: when(seen.last * 1000)})
-      : t("system.lastAway", {time: when(seen.last * 1000), away: duration(seen.away)}) : "",
-    seen.interrupted ? t("system.interrupted", {count: seen.interrupted}) : ""], !seen.since || seen.drops]);
-  if (cam.sound === "on" || cam.sound === "silent") {
-    rows.push([t("system.sound"), [cam.sound === "on" ? t("settings.soundOn") : t("settings.soundSilent")], cam.sound === "silent"]);
-  }
-  if (cam.restarts || !cam.online) rows.push([t("system.virtual"), [cam.online ? "" : t("card.onvifOffline") + ".",
-    cam.restarts ? t("system.restarted", {count: cam.restarts}) : ""], true]);
-  return facts(cam.name, rows);
+const services = {bridge: "system.bridge", media: "system.media", worker: "system.worker", web: "system.web"};
+function allCameras(state) {
+  const {system, cameras} = state, {together} = system, link = attention(state), faults = faulty(state);
+  const active = cameras.filter(cam => !cam.paused), down = bridgeDown(state, faults), alone = noneConnected(state, faults);
+  const restarted = Object.keys(services).filter(name => system.services[name]?.restarts), load = make("p", loadText(system.load));
+  load.id = "load";
+  return lane(make("h2", t("system.all")),
+    stretch("Nest", link ? "broken" : "ok", [link ? link.title : t("system.linkFine"), !link && state.events === "ok" && t("system.eventsFine")]),
+    stretch("NestUnifi", down ? "broken" : state.bridge ? "ok" : "waiting", [
+      down ? t("overview.bridgeStopped") : state.bridge ? t("system.running") : system.starting && active.length ? t("system.starting") : t("system.notRunning"),
+      restarted.length ? "" : t("system.neverRestarted"),
+      ...restarted.map(name => t(services[name]) + ": " + t("system.restarted", {count: system.services[name].restarts})), load]),
+    stretch("Protect", system.repeated || alone ? "broken" : active.some(cam => cam.recorder?.since) ? "ok" : "waiting", [
+      alone && t("system.notConnected"),
+      together.length ? t("system.togetherCount", {count: together.length}) : t("system.togetherNone"),
+      together.length && t("system.togetherLast", {time: when(together.at(-1).at * 1000), count: together.at(-1).cameras}),
+      together.length && moments(together)]));
 }
-const parts = {bridge: "system.bridge", media: "system.media", worker: "system.worker", web: "system.web"};
+function cameraLane(cam, state) {
+  const way = journey(cam, state), seen = cam.recorder || {drops: 0, interrupted: 0}, name = make("div", undefined, "who");
+  if (devices.some(c => c.still)) name.append(picture(cam, false));
+  name.append(make("h2", cam.name));
+  if (cam.paused) return lane(name, ...["Nest", "NestUnifi", "Protect"].map(place => stretch(place, "waiting", [t("card.paused")])));
+  const off = !cam.online && !state.system.starting;
+  return lane(name,
+    stretch("Nest", way.nest, [way.nest === "broken" ? cam.parts ? t("card.noPicture") : t("system.noVideo") : cam.live ? cam.since ? t("system.videoSince", {time: when(cam.since * 1000)}) : t("card.live")
+      : state.system.starting ? t("system.waitVideo") : t("system.unchecked"),
+    cam.parts ? cam.parts.join(" + ") : cam.drops ? t("system.stops", {count: cam.drops}) : cam.live && t("system.neverStopped")]),
+    stretch("NestUnifi", cam.online ? "ok" : off ? "broken" : "waiting", [cam.online ? t("system.onNetwork") : off ? t("system.offNetwork") : t("system.starting"),
+      cam.sound === "on" ? t("system.soundOn") : cam.sound === "silent" ? t("system.soundSilent") : "",
+      cam.restarts && t("system.restarted", {count: cam.restarts})]),
+    stretch("Protect", seen.repeated || way.protect === "broken" && cam.online ? "broken" : seen.since ? "ok" : "waiting", [
+      seen.repeated && t("system.left", {count: seen.drops}),
+      seen.since ? t("system.connected", {time: when(seen.since * 1000)}) : t("system.notConnected"),
+      seen.drops ? !seen.repeated && t("system.left", {count: seen.drops}) : seen.since && !seen.interrupted && t("system.neverLeft"),
+      seen.drops && (seen.away === null ? t("system.lastLeft", {time: when(seen.last * 1000)})
+        : t("system.lastAway", {time: when(seen.last * 1000), away: duration(seen.away)})),
+      seen.interrupted && (seen.drops ? t("system.interrupted", {count: seen.interrupted}) : t("system.onlyInterrupted", {count: seen.interrupted})),
+      seen.since && cam.motion && !cam.motion.listeners && t("system.noListener")]));
+}
 function renderSystem(state) {
-  lastState = state;
-  const {system, cameras} = state, {load, together} = system, problem = attention(state);
-  el("systemPeriod").textContent = system.started ? t("system.period", {time: when(system.started * 1000)}) : "";
-  if (state.version && state.version !== "dev") el("systemPeriod").append(" " + t("system.version", {version: state.version}));
-  const restarted = Object.keys(parts).filter(name => system.services[name]?.restarts);
-  const rows = [
-    [t("system.google"), [problem ? problem[0] : state.google ? t("system.googleFine") : t("system.googleNone")], problem || !state.google],
-    [t("system.together"), [together.length ? t("system.togetherCount", {count: together.length}) : t("system.togetherNone"),
-      together.length ? t("system.togetherLast", {time: when(together.at(-1).at * 1000), count: together.at(-1).cameras}) : "",
-      system.repeated ? t("system.repeated") : ""], together.length],
-    [t("system.services"), [state.bridge ? "" : t("overview.bridgeStopped") + ".", restarted.length ? "" : t("system.neverRestarted"),
-      ...restarted.map(name => t(parts[name]) + ": " + t("system.restarted", {count: system.services[name].restarts}))],
-    !state.bridge || restarted.length],
-    [t("system.load"), [load.cpu_percent_of_one_core === null ? "" : t("system.processor", {percent: Math.round(load.cpu_percent_of_one_core), cores: load.cores}),
-      load.memory_mb === null ? "" : t("system.memory", {size: load.memory_mb}),
-      load.cpu_percent_of_one_core === null && load.memory_mb === null ? t("system.loadUnknown") : ""], false]];
-  el("systemParts").replaceChildren(facts("NestUnifi", rows), ...cameras.map(cameraFacts));
+  take(state);
+  const {system, cameras} = state, found = problems(state), quiet = resting(state), refocus = focusKept(el("problems"));
+  say(el("systemTitle"), found.length ? t("system.look", {count: found.length}) : quiet ? quiet[0] : t("system.fine"));
+  say(el("systemPeriod"), [system.started && t("system.period", {time: when(system.started * 1000)}),
+    state.version && state.version !== "dev" && t("system.version", {version: state.version})].filter(Boolean).join(" "));
+  el("problems").replaceChildren(...found.map(({title, text, action}) => {
+    const item = make("li");
+    item.append(make("h2", title), make("p", text));
+    if (action) {
+      const btn = button(action[0], action[1]);
+      btn.className = action[2] ? "primary" : "quiet";
+      btn.dataset.key = title;
+      item.append(btn);
+    }
+    return item;
+  }));
+  refocus();
+  // On a wide screen the three places stand once above their columns. On a narrow one each stretch names its own.
+  const places = make("div", undefined, "lane places");
+  places.setAttribute("aria-hidden", "true");
+  places.append(make("span"), make("span", "Nest"), make("span", "NestUnifi"), make("span", "Protect"));
+  el("systemParts").replaceChildren(...(cameras.length ? [places, allCameras(state), ...cameras.map(cam => cameraLane(cam, state))] : []));
+  if (!el("diagnose").firstChild) el("diagnose").append(...diagnostics());
+  el("diagnose").hidden = false;
+}
+async function showNotify() {
+  await openSetup(null);
+  if (!el("notify").hidden && !el("setup").hidden) el("notify").scrollIntoView();
 }
 async function showSystem() {
   show("system");
   el("systemRefresh").disabled = true;
+  el("diagnose").replaceChildren();  // Without the message of an earlier download.
   message("systemNotice", el("systemParts").firstChild ? "" : t("system.loading"));
   try {
-    renderSystem(await api("list"));
+    const state = await api("list");
+    stills = Date.now();
+    renderSystem(state);
     message("systemNotice");
   } catch (e) { message("systemNotice", e.message, true); }
   finally { el("systemRefresh").disabled = false; }
@@ -1102,6 +1231,8 @@ function switchLanguage(code) {
   try { localStorage.setItem("nestunifi-language", lang); } catch {}
   translatePage();
   if (el("modal").open && !el("cancel").disabled) el("modal").close();
+  el("diagnose").replaceChildren();
+  if (lastState) take(lastState);
   if (!el("overview").hidden && lastState) render(lastState);
   if (!el("setup").hidden && setupState) {
     el("notify").replaceChildren();  // Built once otherwise, see renderNotify.
@@ -1168,7 +1299,7 @@ function accessForm(title, hint, fields, help, action, fn) {
   if (fields.length) fields[0][1].focus();
 }
 async function enter() {
-  el("systemParts").replaceChildren();
+  for (const id of ["systemParts", "problems"]) el(id).replaceChildren();
   el("accessForm").replaceChildren(make("p", undefined, "message"));  // The password does not stay in the page.
   el("access").hidden = true;
   el("overview").hidden = false;

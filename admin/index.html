@@ -18,7 +18,7 @@
         >
         <nav id="menu" class="menu" aria-label="Menu" data-i18n-aria-label="nav.label" hidden>
           <button type="button" id="menuCameras" data-i18n="nav.cameras">Cameras</button
-          ><button type="button" id="menuHealth" data-i18n="system.title">Health</button
+          ><button type="button" id="menuHealth"><span data-i18n="system.title">Health</span><span id="healthCount" class="count" aria-hidden="true" hidden></span></button
           ><button type="button" id="menuSetup" data-i18n="nav.setup">Setup</button>
         </nav>
         <div class="toolbar">
@@ -65,8 +65,8 @@
       </section>
       <section id="system" hidden>
         <div class="section-head">
-          <div>
-            <h1 data-i18n="system.title">Health</h1>
+          <div aria-live="polite">
+            <h1 id="systemTitle" data-i18n="system.title">Health</h1>
             <p class="overview-status" id="systemPeriod"></p>
           </div>
           <div class="toolbar">
@@ -83,7 +83,10 @@
           </div>
         </div>
         <p id="systemNotice" class="message notice" role="status"></p>
+        <p id="systemUpdate" class="message update" role="status" hidden></p>
+        <ul id="problems" class="problems"></ul>
         <div id="systemParts"></div>
+        <div id="diagnose" class="diagnose" hidden></div>
       </section>
       <section id="overview">
         <div class="section-head">

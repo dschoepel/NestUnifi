@@ -80,11 +80,22 @@ button {
   padding: 11px 0;
 }
 .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   font-size: 21px;
   font-weight: 700;
   letter-spacing: -0.02em;
   color: var(--text);
   text-decoration: none;
+}
+.brand::before {
+  content: "";
+  width: 26px;
+  height: 26px;
+  background: var(--working);
+  -webkit-mask: url("/assets/aperture.svg") center / contain no-repeat;
+  mask: url("/assets/aperture.svg") center / contain no-repeat;
 }
 .menu {
   gap: 4px;
@@ -565,7 +576,9 @@ button.link:hover {
   margin-bottom: 10px;
 }
 .who .still p {
-  display: none;
+  padding: 0 6px;
+  font-size: 13px;
+  text-align: center;
 }
 .stretch {
   min-width: 0;
@@ -906,6 +919,17 @@ video {
   }
 }
 @media (max-width: 360px) {
+  .bar {
+    column-gap: 12px;
+  }
+  .brand {
+    gap: 6px;
+    font-size: 19px;
+  }
+  .brand::before {
+    width: 20px;
+    height: 20px;
+  }
   .menu button {
     padding: 0 8px;
     gap: 5px;

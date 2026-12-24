@@ -156,6 +156,7 @@
   "card.motionAt": "Laatste beweging: {time}",
   "card.motionNone": "Nog geen beweging gemeld",
   "card.noPicture": "Nu geen beeld",
+  "card.loadingPicture": "Beeld laden…",
   "card.line": "Nest: {nest}. Protect: {protect}.",
   "card.lineOk": "verbonden",
   "card.lineBroken": "niet verbonden",

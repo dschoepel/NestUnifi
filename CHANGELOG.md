@@ -17,6 +17,7 @@ original project:
   NestUnifi to Protect.
 - A webhook message when Protect drops several cameras at once three times within an hour.
 - A new design for the whole page, for phones too, with a guide for the first setup.
+- A step-by-step [guide for Google](https://github.com/dschoepel/NestUnifi/blob/main/docs/google-setup.md), in English and Dutch, linked from each setup step.
 - The diagnostics file counts how often Protect let go of each camera, restarts and the load.
 
 **Fixed**

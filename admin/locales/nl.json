@@ -324,6 +324,7 @@
   "setup.progress": "{done} van de {total} stappen klaar. Dit doe je maar één keer.",
   "setup.done": "Klaar",
   "setup.open": "Openen",
+  "setup.guide": "Meer over deze stap, en wat je doet bij fouten",
   "setup.finished": "Google is gekoppeld en je camera’s zijn toegevoegd.",
   "setup.linkTitle": "Google-koppeling",
   "setup.linkHint": "Alle vijf stappen zijn klaar. Open er een als NestUnifi vraagt de koppeling te herstellen, of om nog een camera te delen.",

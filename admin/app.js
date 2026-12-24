@@ -741,6 +741,7 @@ el("refresh").onclick = () => { message("notice"); refresh().catch(e => message(
 
 // Setup wizard. Each step is done when the server says so, so a reload or a second browser continues where it was.
 const cloud = "https://console.cloud.google.com/";
+const guide = {en: "", nl: ".nl"};  // The guide has the same steps, one file per language.
 let setupState, openStep = null;
 function link(text, href) {
   const a = make("a", text);
@@ -964,7 +965,9 @@ function renderSetup(note) {
     if (open === i) {
       const form = make("form", undefined, "step-body"), status = make("p", note?.[0], "message" + (note?.[1] ? " error" : ""));
       status.setAttribute("role", "status");
-      form.append(...body(s, form), status);
+      const help = make("p");
+      help.append(link(t("setup.guide"), "https://github.com/dschoepel/NestUnifi/blob/main/docs/google-setup" + guide[lang] + ".md#step-" + (i + 1)));
+      form.append(...body(s, form), status, help);
       item.append(form);
     }
     el("steps").append(item);

@@ -122,7 +122,9 @@ You'll find the interface name with `ip -4 route show default`, after the word `
 - **Pausing.** A paused camera no longer asks Google for video and disappears from your network until you
   resume it. Its name, address and password are kept.
 - **Reporting a problem.** Under the gear icon you download a diagnostics file with the version, the state of
-  each component and the latest log lines. Passwords and keys aren't in it; your cameras' names and network
+  each component and the latest log lines. It also counts, for the last 24 hours, how often your recorder let go
+  of each camera (`recorder`), and lists the moments it let go of several at once (`recorder_left_together`),
+  which points to the recorder itself. Passwords and keys aren't in it; your cameras' names and network
   addresses are.
 - **Updating:** run `sh install.sh` again. It fetches the newest version; your settings stay. Coming from a version
   without a sign-in? Replace `compose.yaml` and `install.sh` with the newest ones first. The admin page tells you

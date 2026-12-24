@@ -90,6 +90,7 @@ type eventState struct {
 	detected  map[string]time.Time // latest detection of each kind, as the bridge reports them
 	delivered time.Time            // latest moment a subscriber fetched a change
 	viewers   atomic.Int32         // open connections to the video stream
+	said      sync.Mutex           // keeps what is said about them in order
 	points    map[string]*pullPoint
 	changed   chan struct{}
 }
@@ -111,14 +112,23 @@ func (e *eventState) set(active bool, now time.Time) {
 }
 
 // Watched counts the connections accepted on the video listener, so the admin page can tell whether a
-// recorder is watching.
+// recorder is watching. It says when the first one comes and the last one goes, which the supervisor follows.
 func (s *Server) Watched(ln net.Listener) net.Listener {
-	return &watched{Listener: ln, open: &s.events.viewers}
+	return &watched{Listener: ln, events: &s.events}
 }
 
 type watched struct {
 	net.Listener
-	open *atomic.Int32
+	events *eventState
+}
+
+func (e *eventState) watching(change int32) {
+	e.said.Lock()
+	defer e.said.Unlock()
+	open := e.viewers.Add(change)
+	if open == 0 || open == 1 && change > 0 {
+		log.Printf("recorder connections: %d", open)
+	}
 }
 
 func (l *watched) Accept() (net.Conn, error) {
@@ -126,18 +136,18 @@ func (l *watched) Accept() (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	l.open.Add(1)
-	return &viewer{Conn: conn, open: l.open}, nil
+	l.events.watching(1)
+	return &viewer{Conn: conn, events: l.events}, nil
 }
 
 type viewer struct {
 	net.Conn
-	open *atomic.Int32
-	once sync.Once
+	events *eventState
+	once   sync.Once
 }
 
 func (c *viewer) Close() error {
-	c.once.Do(func() { c.open.Add(-1) })
+	c.once.Do(func() { c.events.watching(-1) })
 	return c.Conn.Close()
 }
 

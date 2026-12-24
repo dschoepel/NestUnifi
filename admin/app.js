@@ -127,7 +127,7 @@ function renderDevices() {
     open.setAttribute("aria-label", t("card.watchLabel", {name: cam.name}));
     const footer = make("div", undefined, "device-footer");
     const liveStatus = cam.paused ? t("card.paused") : cam.live === null ? t("card.liveUnknown") : cam.live ? t("card.live") : t("card.noSource");
-    const status = make("span", liveStatus, "status" + (cam.live ? " online" : ""));
+    const status = make("span", liveStatus, "status" + (cam.live ? " online" : cam.live === false && !cam.paused ? " fault" : ""));
     status.title = cam.online ? t("card.onvifActive") : t("card.onvifOffline");
     const play = make("span", undefined, "play-hint");
     play.append(icon("play"), document.createTextNode(t("card.watch")));
@@ -566,14 +566,18 @@ function line(...parts) {
   li.append(...parts);
   return li;
 }
-function copyable(value) {
-  const row = make("div", undefined, "copy"), field = make("input");
+// A value to take elsewhere. Over plain http a browser may refuse to copy; then the value is selected.
+function copyable(value, field = make("input")) {
+  const row = make("div", undefined, "copy");
   const copy = button(t("copy.copy"), async () => {
-    try { await navigator.clipboard.writeText(value); copy.textContent = t("copy.copied"); } catch { field.select(); }
+    try { await navigator.clipboard.writeText(value); copy.textContent = t("copy.copied"); }
+    catch { if (field.select) field.select(); else getSelection().selectAllChildren(field); }
   });
-  field.readOnly = true;
-  field.value = value;
-  field.setAttribute("aria-label", t("copy.label"));
+  if (field.select) {
+    field.readOnly = true;
+    field.value = value;
+    field.setAttribute("aria-label", t("copy.label"));
+  } else field.textContent = value;
   copy.className = "quiet";
   row.append(field, copy);
   return row;
@@ -764,7 +768,7 @@ function renderSetup(note) {
     }
     el("steps").append(item);
   });
-  el("setupClose").hidden = el("openSystem").hidden = !(s.linked && s.cameras);
+  el("menu").hidden = !(s.linked && s.cameras);
   renderBackup(s);
   renderNotify(s);
 }
@@ -908,13 +912,11 @@ function showMix() {
     el("fields").append(make("p", t("mix.adopt", {username: devices.find(cam => cam.id === picked[0].value).username})));
     onSubmit(t("add.submit"), async () => {
       const result = await api("mixadd", {ids: picked.map(check => check.value), name: field.value, password: password.value});
-      el("mix").hidden = true;
-      el("overview").hidden = false;
+      show("overview");
       return result;
     });
   };
-  el("overview").hidden = true;
-  el("mix").hidden = false;
+  show("mix");
 }
 // How everything is doing: NestUnifi itself, then for each camera Google's side and the recorder's. What needs a look
 // stands out in color, and says so in words.
@@ -969,8 +971,7 @@ function renderSystem(state) {
   el("systemParts").replaceChildren(facts("NestUnifi", rows), ...cameras.map(cameraFacts));
 }
 async function showSystem() {
-  el("setup").hidden = true;
-  el("system").hidden = false;
+  show("system");
   el("systemRefresh").disabled = true;
   message("systemNotice", el("systemParts").firstChild ? "" : t("system.loading"));
   try {
@@ -979,35 +980,49 @@ async function showSystem() {
   } catch (e) { message("systemNotice", e.message, true); }
   finally { el("systemRefresh").disabled = false; }
 }
-el("openSystem").onclick = el("systemRefresh").onclick = showSystem;
-el("systemClose").onclick = () => showOverview().catch(e => message("notice", e.message, true));
+el("menuHealth").onclick = el("systemRefresh").onclick = showSystem;
 el("openMix").onclick = showMix;
-el("mixClose").onclick = () => showOverview().catch(e => message("notice", e.message, true));
+el("menuCameras").onclick = el("mixClose").onclick = () => showOverview().catch(e => message("notice", e.message, true));
+// One page at a time, with its place in the menu marked. Combining belongs to the cameras. Nothing shows while the
+// page asks for the password.
+let visit = 0;
+const places = {overview: "menuCameras", mix: "menuCameras", system: "menuHealth", setup: "menuSetup"};
+function show(page) {
+  visit++;
+  if (!el("access").hidden) return;
+  const changed = el(page).hidden;
+  for (const id of Object.keys(places)) el(id).hidden = id !== page;
+  el("menu").hidden = false;
+  for (const item of el("menu").children) {
+    if (item.id === places[page]) item.setAttribute("aria-current", "page");
+    else item.removeAttribute("aria-current");
+  }
+  if (changed) scrollTo(0, 0);
+}
 function showSetup(note) {
-  el("overview").hidden = el("system").hidden = true;
-  el("setup").hidden = false;
-  renderSetup(note);
+  show("setup");
+  renderSetup(note);  // Hides the menu until the setup is finished.
 }
 function showOverview() {
-  el("setup").hidden = el("mix").hidden = el("system").hidden = true;
-  el("overview").hidden = false;
+  show("overview");
   return refresh();
 }
-el("healthFix").onclick = async () => {
+async function openSetup(step) {
+  const turn = ++visit;
   try {
-    setupState = await api("setup");
-    openStep = repairStep;
+    const state = await api("setup");
+    if (turn !== visit) return;  // Another page was chosen in the meantime.
+    setupState = state;
+    openStep = step;
     showSetup();
-  } catch (e) { message("notice", e.message, true); }
-};
-el("setupClose").onclick = () => showOverview().catch(e => message("notice", e.message, true));
-el("openSetup").onclick = async () => {
-  try {
-    setupState = await api("setup");
-    openStep = null;
-    showSetup();
-  } catch (e) { message("notice", e.message, true); }
-};
+  } catch (e) {
+    if (turn !== visit) return;
+    show("overview");
+    message("notice", e.message, true);
+  }
+}
+el("healthFix").onclick = () => openSetup(repairStep);
+el("menuSetup").onclick = () => openSetup(null);
 // Another language redraws what is on screen from what the page already knows. An open dialog closes, unless it
 // is busy saving.
 function switchLanguage(code) {
@@ -1032,7 +1047,7 @@ let accessState = {claimed: true, ready: true};
 function showAccess(state = {claimed: true, ready: true}) {
   accessState = state;
   setupState = undefined;
-  for (const id of ["setup", "overview", "mix", "system", "bridge", "openSetup", "signOut"]) el(id).hidden = true;
+  for (const id of ["setup", "overview", "mix", "system", "bridge", "menu", "signOut"]) el(id).hidden = true;
   if (el("modal").open) el("modal").close();
   el("access").hidden = false;
   if (!state.claimed && !state.ready) {
@@ -1043,7 +1058,8 @@ function showAccess(state = {claimed: true, ready: true}) {
   const user = accessEntry("adminUser", t("access.user"), "username", "text"),
     password = accessEntry("adminPassword", t("access.password"), "current-password");
   accessForm(t("access.title"), state.claimed ? t("access.hint") : t("access.firstHint"), [user, password], state.claimed
-    ? [make("p", t("access.forgot")), make("code", "docker exec nestunifi python3 -IB /app/access.py reset")] : [],
+    ? [make("h2", t("access.forgotTitle")), make("p", t("access.forgot")),
+      copyable("docker exec nestunifi python3 -IB /app/access.py reset", make("code"))] : [],
   t("access.signIn"), async () => {
     const known = {user: user[1].value, password: password[1].value};
     if ((await api("login", known)).initial) choosePassword(known);
@@ -1054,7 +1070,7 @@ function choosePassword(known) {
   const fresh = accessEntry("newPassword", t("access.newPassword"), "new-password"),
     repeat = accessEntry("newRepeat", t("password.repeat"), "new-password");
   fresh[1].minLength = 10;
-  accessForm(t("access.welcome"), t("access.choose"), [fresh, repeat], [make("p", t("access.rule"))], t("access.setPassword"), async () => {
+  accessForm(t("access.welcome"), t("access.choose"), [fresh, repeat, [make("p", t("access.rule"))]], [], t("access.setPassword"), async () => {
     if (fresh[1].value !== repeat[1].value) throw new Error(t("password.mismatch"));
     await api("claim", {...known, new: fresh[1].value});
     await enter();
@@ -1068,11 +1084,12 @@ function accessEntry(id, title, purpose, type = "password") {
   return [label, input];
 }
 function accessForm(title, hint, fields, help, action, fn) {
-  const form = el("accessForm"), status = make("p", undefined, "message");
+  const form = el("accessForm"), status = make("p", undefined, "message"), more = make("div", undefined, "help");
   el("accessTitle").textContent = title;
   el("accessHint").textContent = hint;
   status.setAttribute("role", "status");
-  form.replaceChildren(...fields.flat(), ...help, ...(action ? [submit(action)] : []), status);
+  more.append(...help);
+  form.replaceChildren(...fields.flat(), ...(action ? [submit(action)] : []), status, ...(help.length ? [more] : []));
   form.onsubmit = e => {
     e.preventDefault();
     if (fn) act(form, t("access.checking"), fn);
@@ -1114,7 +1131,6 @@ async function start() {
       catch (e) { note = [e.message, true]; }
     } else if (returning) note = [t("start.noConsent"), true];
     setupState = setupState || await api("setup");
-    el("openSetup").hidden = false;
     const finished = returning;
     returning = false;
     if (finished || !setupState.linked || !setupState.cameras) showSetup(note);

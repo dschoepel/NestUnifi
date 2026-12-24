@@ -12,7 +12,7 @@ NestUnifi spreekt Engels en Nederlands. Engels is de standaard.
 - **Beheerpagina.** Kies bovenaan de pagina English of Nederlands; je browser onthoudt de keuze. Bij een eerste
   bezoek krijgt een browser die op Nederlands staat Nederlands. Alles op de pagina volgt de keuze: de
   installatiestappen, de camerakaarten en dialogen, datums en tijden, en de foutmeldingen die NestUnifi terugstuurt.
-- **Webhookberichten.** Kies onder het tandwiel de taal van de meldingen, los van de taal van de pagina. Zolang je
+- **Webhookberichten.** Kies op de pagina Installatie de taal van de meldingen, los van de taal van de pagina. Zolang je
   niets kiest, zijn ze in het Engels. Alleen de leesbare tekst verandert; de velden `event` en `camera` zijn in
   elke taal gelijk.
 - **Nieuwe camera's.** Een apparaat zonder naam bij Google krijgt als voorstel Deurbel of Camera in de taal van de
@@ -100,11 +100,11 @@ De naam van de interface vind je met `ip -4 route show default`, achter het woor
   `external: true` en `name: <naam van je bestaande netwerk>`. Een ipvlan-netwerk is niet geschikt.
 - **Je gegevens** staan in de map `private/`, inclusief de koppeling met Google. Neem die map mee in je back-up
   en deel haar met niemand.
-- **Back-up en verhuizen.** Onder het tandwiel op de beheerpagina download je een back-up van je instellingen en
+- **Back-up en verhuizen.** Op de pagina Installatie download je een back-up van je instellingen en
   de koppeling met Google. Op een nieuw systeem zet je die daar terug, voordat je camera's toevoegt. Zet
   NestUnifi op het oude systeem eerst uit: beide zouden dezelfde netwerkadressen gebruiken.
   Het beheerwachtwoord zit niet in de back-up: het nieuwe systeem heeft zijn eigen.
-- **Meldingen.** Protect kent van deze camera's alleen beweging. Vul onder het tandwiel het adres van een eigen
+- **Meldingen.** Protect kent van deze camera's alleen beweging. Vul op de pagina Installatie het adres van een eigen
   webhook in, bijvoorbeeld van een automatisering in Home Assistant, en NestUnifi stuurt daar een JSON-bericht
   naartoe wanneer er wordt aangebeld, wanneer een persoon is gezien of wanneer er iets hapert: de koppeling met
   Google, het meldingskanaal of een camera die vijf minuten geen beeld geeft. Het bericht heeft de velden `title`,
@@ -126,12 +126,12 @@ De naam van de interface vind je met `ip -4 route show default`, achter het woor
   zwart tot ze terug is.
 - **Pauzeren.** Een gepauzeerde camera vraagt geen beeld meer op bij Google en verdwijnt uit je netwerk, tot je
   haar hervat. Naam, adres en wachtwoord blijven bewaard.
-- **Toestand.** Kies onder het tandwiel voor Toestand om te zien waar een probleem zit: per camera of het beeld van
+- **Toestand.** De pagina Toestand laat zien waar een probleem zit: per camera of het beeld van
   Google loopt en hoe vaak je recorder losliet, en voor NestUnifi zelf de koppeling met Google, herstarts en
   belasting. Laat de recorder meerdere camera's tegelijk los, dan ligt het waarschijnlijk aan de recorder. Gebeurt
   dat drie keer binnen een uur, dan hoor je dat via de webhook, bij de storingen. De telling begint opnieuw met
   de container.
-- **Een probleem melden.** Onder het tandwiel download je een diagnosebestand met de versie, de toestand van elk
+- **Een probleem melden.** Op de pagina Installatie download je een diagnosebestand met de versie, de toestand van elk
   onderdeel en de laatste logregels. Wachtwoorden en sleutels staan er niet in; namen en netwerkadressen van je
   camera's wel.
 - **Bijwerken:** draai `sh install.sh` opnieuw. Het haalt de nieuwste versie op; je instellingen blijven staan.

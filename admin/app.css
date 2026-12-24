@@ -572,7 +572,7 @@ button.link:hover {
   border-radius: 6px;
   background: var(--panel);
 }
-#backup h2 {
+#setupParts:not(.finished) #backup h2 {
   font-size: 20px;
 }
 #backup p {

@@ -3,7 +3,7 @@ name: nestunifi
 
 services:
   suite:
-    image: ${NESTUNIFI_IMAGE:-ghcr.io/rvbcrs/nestunifi:latest}
+    image: ${NESTUNIFI_IMAGE:-ghcr.io/dschoepel/nestunifi:latest}
     container_name: nestunifi
     restart: unless-stopped
     init: true

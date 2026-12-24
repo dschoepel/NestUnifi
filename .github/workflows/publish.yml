@@ -1,8 +1,8 @@
 name: Publish image
 
-# Tests the admin code, builds the image for both processor types and publishes it to ghcr.io.
-# Manual only, as in this fork's other projects: merging to main builds nothing. When main is
-# ready to go live, run it from the Actions tab on main. (Upstream runs it on every push to main.)
+# A test build of main: tests the admin code, builds the image for both processor types and publishes it to ghcr.io as
+# "dev" and with its date. It never touches "latest", which everyone gets who doesn't name a version: only Release does.
+# Manual only: merging to main builds nothing. (Upstream runs it on every push to main.)
 on:
   workflow_dispatch:
 
@@ -51,7 +51,7 @@ jobs:
           provenance: false
           sbom: false
           tags: |
-            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:dev
             ${{ env.IMAGE }}:${{ steps.version.outputs.date }}
           build-args: |
             NESTUNIFI_VERSION=${{ steps.version.outputs.date }}

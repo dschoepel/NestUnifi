@@ -5,6 +5,11 @@ Nederlands · [English](README.en.md)
 NestUnifi zet Google Nest-camera's, -deurbellen en Nest Hubs in UniFi Protect. Elke camera verschijnt in je
 netwerk als een eigen ONVIF-camera met een eigen adres, die je in Protect adopteert zoals elke andere camera.
 
+Dit is een uitgebreide versie van [rvbcrs/NestUnifi](https://github.com/rvbcrs/NestUnifi), dat het moeilijkste werk deed.
+Erbij kwamen onder meer een aanmelding, geluid in Protect, een pagina Toestand en Engels.
+[Het logboek](CHANGELOG.md) (in het Engels) noemt alles. Gaat er iets mis met deze versie? Meld het
+[hier](https://github.com/dschoepel/NestUnifi/issues), niet bij het oorspronkelijke project.
+
 ## Talen
 
 NestUnifi spreekt Engels en Nederlands. Engels is de standaard.
@@ -35,8 +40,8 @@ Haal de twee bestanden op in een eigen map en start het script:
 
 ```sh
 mkdir nestunifi && cd nestunifi
-curl -fsSLO https://raw.githubusercontent.com/rvbcrs/NestUnifi/main/compose.yaml
-curl -fsSLO https://raw.githubusercontent.com/rvbcrs/NestUnifi/main/install.sh
+curl -fsSLO https://raw.githubusercontent.com/dschoepel/NestUnifi/main/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/dschoepel/NestUnifi/main/install.sh
 sh install.sh
 ```
 
@@ -73,7 +78,7 @@ De naam van de interface vind je met `ip -4 route show default`, achter het woor
 | `NESTUNIFI_ADMIN_PASSWORD` | Beginwachtwoord, alleen voor de eerste keer aanmelden. Gebruik letters, cijfers en streepjes | wordt door `install.sh` ingevuld |
 | `NESTUNIFI_PORT` | Poort van de beheerpagina | `8780` |
 | `NESTUNIFI_HOSTNAMES` | Hostnamen waarmee je de pagina opent, gescheiden door komma's | leeg: alleen via het IP-adres |
-| `NESTUNIFI_IMAGE` | Het image dat gestart wordt, bijvoorbeeld een vaste versie zoals `ghcr.io/rvbcrs/nestunifi:2026.11.25` | `ghcr.io/rvbcrs/nestunifi:latest` |
+| `NESTUNIFI_IMAGE` | Het image dat gestart wordt, bijvoorbeeld een vaste versie zoals `ghcr.io/dschoepel/nestunifi:1.0.0` | `ghcr.io/dschoepel/nestunifi:latest` |
 
 ## Goed om te weten
 
@@ -141,6 +146,9 @@ De naam van de interface vind je met `ip -4 route show default`, achter het woor
   Kom je van een versie zonder aanmelding? Vervang dan eerst `compose.yaml` en `install.sh` door de nieuwste.
   De beheerpagina meldt wanneer er een nieuwe versie is. Daarvoor vraagt NestUnifi eens per dag de lijst met
   versies op bij `ghcr.io`.
+- **Terug naar een eerdere versie:** zet die in `.env`, bijvoorbeeld `NESTUNIFI_IMAGE=ghcr.io/dschoepel/nestunifi:1.0.0`,
+  en draai `docker compose up -d`. Het blijft bij die versie tot je de regel weghaalt. Het logboek zegt wanneer je bij
+  het bijwerken zelf iets moet doen: dan gaat het eerste cijfer van de versie omhoog.
 
 ## Zelf bouwen
 
@@ -149,3 +157,9 @@ Wie de broncode aanpast, bouwt het image uit deze map in plaats van het te downl
 ```sh
 docker compose -f compose.yaml -f compose.build.yaml up -d --build
 ```
+
+## Licenties
+
+De videobridge en de ONVIF-server in NestUnifi komen uit andere projecten, onder de MIT-licentie: zie
+[UPSTREAM-LICENSE](UPSTREAM-LICENSE) en [suite/upstream/LICENSE](suite/upstream/LICENSE). Het oorspronkelijke NestUnifi
+noemt voor zijn eigen deel geen licentie.

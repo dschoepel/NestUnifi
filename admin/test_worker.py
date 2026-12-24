@@ -438,19 +438,21 @@ class CameraChanges(unittest.TestCase):
 
     def test_update_is_offered_only_for_a_newer_release(self):
         self.addCleanup(worker.update_check.update, until=0.0, value=None)
-        tags = ["latest", "2026.11.20", "2026.12.01", "dev"]
+        tags = ["latest", "1.9.0", "1.8.4", "1.9", "2026.12.24", "01.10.0", "1.10.0-beta", "dev"]
         published = lambda: [t for t in tags if worker.RELEASE.fullmatch(t)]
-        with patch.multiple(worker, VERSION="2026.11.25", REPOSITORY="owner/nestunifi", published_versions=published):
-            self.assertEqual(worker.newer_version(), "2026.12.01")
-            tags.append("2027.01.01")
-            self.assertEqual(worker.newer_version(), "2026.12.01")  # Asked again only the next day.
+        with patch.multiple(worker, VERSION="1.8.4", REPOSITORY="owner/nestunifi", published_versions=published):
+            self.assertEqual(worker.newer_version(), "1.9.0")
+            tags.append("1.10.0")  # Newer, although it comes earlier as text.
+            self.assertEqual(worker.newer_version(), "1.9.0")  # Asked again only the next day.
             worker.update_check["until"] = 0.0
-            self.assertEqual(worker.newer_version(), "2027.01.01")
-        with patch.multiple(worker, VERSION="2027.01.01", REPOSITORY="owner/nestunifi", published_versions=published):
+            self.assertEqual(worker.newer_version(), "1.10.0")
+        with patch.multiple(worker, VERSION="1.10.0", REPOSITORY="owner/nestunifi", published_versions=published):
             worker.update_check["until"] = 0.0
             self.assertIsNone(worker.newer_version())
-        with patch.multiple(worker, VERSION="dev", REPOSITORY="owner/nestunifi"):
-            self.assertIsNone(worker.newer_version())
+        for build in ("dev", "2026.12.24"):  # Neither is a release.
+            with patch.multiple(worker, VERSION=build, REPOSITORY="owner/nestunifi", published_versions=published):
+                worker.update_check["until"] = 0.0
+                self.assertIsNone(worker.newer_version())
 
     def test_profile_updates_only_advertised_dimensions(self):
         worker.change("profile", {"id": "fixed-id"})

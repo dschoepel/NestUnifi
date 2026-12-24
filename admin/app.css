@@ -66,14 +66,11 @@ main {
 .bar,
 .menu,
 .toolbar,
-.pill,
 .section-head,
 .filters,
 .modal-head,
 .actions,
-button,
-.device-title,
-.device-footer {
+button {
   display: flex;
   align-items: center;
 }
@@ -114,34 +111,6 @@ button,
 .toolbar {
   gap: 8px;
 }
-.pill {
-  gap: 7px;
-  font-size: 14px;
-  color: var(--muted);
-  white-space: nowrap;
-}
-#bridge:not(.active) {
-  color: var(--fault);
-  font-weight: 600;
-}
-#bridge:before,
-.status:before {
-  content: "";
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--border);
-}
-#bridge.active:before,
-.status.online:before {
-  background: var(--working);
-}
-#bridge:not(.active):before,
-.status.fault:before {
-  background: var(--fault);
-}
-
 /* Buttons and fields. */
 button {
   font: inherit;
@@ -322,6 +291,18 @@ h2 {
   color: var(--muted);
   font-size: 17px;
 }
+button.link {
+  display: inline;
+  padding: 0;
+  background: none;
+  color: var(--action);
+  font-size: inherit;
+  font-weight: inherit;
+  text-decoration: underline;
+}
+button.link:hover {
+  color: #fff;
+}
 .message:empty {
   display: none;
 }
@@ -377,114 +358,113 @@ h2 {
 #devices {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 32px;
+  gap: 48px 32px;
+}
+#devices.single {
+  grid-template-columns: minmax(0, 760px);
 }
 .device {
-  position: relative;
-  display: flex;
-  flex-direction: column;
   min-width: 0;
-  border-radius: 8px;
-  background: var(--panel);
 }
-.device .still {
+.still {
+  position: relative;
   aspect-ratio: 16/9;
   overflow: hidden;
-  border-radius: 8px 8px 0 0;
+  border-radius: 6px;
   background: var(--line);
 }
-.device .still img {
+.still.open {
+  cursor: pointer;
+}
+.still p {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: var(--muted);
+  font-size: 17px;
+}
+.still div {
+  position: absolute;
+  inset: 0;
+}
+.still img {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
-.device .still.tiles {
+.still .tiles {
   display: grid;
   grid-template-columns: 1fr 1fr;
   align-content: center;
 }
-.device .still.tiles img {
+.still .tiles img {
   height: auto;
   aspect-ratio: 16/9;
 }
-.device-title {
-  gap: 14px;
-  padding: 16px 16px 12px;
+.device-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 16px 0;
 }
-.device-title div {
+.device-head > :first-child {
+  flex: 1 1 200px;
   min-width: 0;
 }
-.kind-icon {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 6px;
-  background: var(--line);
-}
-.kind-icon img {
-  width: 24px;
-  height: 24px;
-  filter: invert(1);
-}
-.device h3 {
-  margin: 0;
-  font-size: 22px;
-  line-height: 1.2;
-  font-weight: 600;
-  letter-spacing: -0.02em;
+.device h2 {
+  font-size: 27px;
+  line-height: 1.15;
   overflow-wrap: anywhere;
 }
-.device p {
-  margin: 4px 0 0;
+.device-head p {
+  margin: 5px 0 0;
   color: var(--muted);
   font-size: 15px;
 }
-/* The whole card opens the live view; the small buttons lie on top of it. */
-.stream-link {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  background: none;
-  border-radius: 8px;
-}
-.device-footer {
-  margin-top: auto;
-  padding: 0 8px 8px 16px;
-  gap: 4px;
-}
-.status {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 15px;
-  color: var(--muted);
-}
-.status.fault {
-  color: var(--fault);
-}
-.play-hint {
-  margin: 0 8px 0 auto;
+/* The way the video goes. It breaks where the fault is, and is dashed where nothing passes. */
+.line {
   display: flex;
   align-items: center;
-  gap: 6px;
-  color: var(--action);
+  gap: 10px;
   font-size: 15px;
   font-weight: 600;
 }
-.play-hint img {
-  width: 16px;
-  filter: invert(1);
-}
-.device:hover .play-hint {
-  color: #fff;
-}
-.setup {
+.line i {
   position: relative;
-  z-index: 2;
-  border-color: transparent;
-  background: none;
+  flex: 1;
+  height: 3px;
+  background: var(--working);
+}
+.line .waiting {
+  background: repeating-linear-gradient(90deg, #7d6a98 0 6px, transparent 6px 10px);
+}
+.line .broken {
+  background: linear-gradient(90deg, var(--fault) calc(50% - 14px), transparent 0 calc(50% + 14px), #7d6a98 0);
+}
+.line .broken:before,
+.line .broken:after {
+  content: "";
+  position: absolute;
+  left: calc(50% - 8px);
+  width: 16px;
+  height: 3px;
+  background: var(--fault);
+  transform: rotate(45deg);
+}
+.line .broken:after {
+  transform: rotate(-45deg);
+}
+.note {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 15px;
+}
+.note.fault {
+  color: var(--fault);
+  font-weight: 600;
 }
 
 /* Setup, Health and Combine. */
@@ -713,7 +693,7 @@ video {
 @media (max-width: 700px) {
   #devices {
     grid-template-columns: minmax(0, 1fr);
-    gap: 20px;
+    gap: 44px;
   }
 }
 @media (max-width: 590px) {
@@ -747,12 +727,7 @@ video {
     margin-bottom: 14px;
   }
 }
-/* On a phone a working bridge is only its dot. The words stay for a screen reader, and return when it stops. */
 @media (max-width: 480px) {
-  #bridge.active {
-    gap: 0;
-    font-size: 0;
-  }
   .bar {
     gap: 8px;
   }

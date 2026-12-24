@@ -313,7 +313,7 @@ class Wizard(unittest.TestCase):
                 camera["delivered"] = "2026-11-26T10:00:00Z"
             return 200, b""
         with patch.object(worker, "camera_call", call), patch.object(worker.time, "sleep", lambda s: None):
-            with self.assertRaisesRegex(worker.Problem, "Geen recorder luistert"):
+            with self.assertRaisesRegex(worker.Problem, "Protect luistert niet"):
                 self.ask("motiontest", id=cam["uuid"])
             camera.update(listeners=1, active=True)
             with self.assertRaisesRegex(worker.Problem, "al beweging"):

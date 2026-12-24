@@ -101,73 +101,96 @@ let devices = [], filter = "", stills = 0;
 // The time of a camera's latest motion, short when it was today.
 function when(stamp) {
   const at = new Date(stamp);
-  const locale = lang === "nl" ? "nl-NL" : "en-US";
+  const [locale, hour] = lang === "nl" ? ["nl-NL", "2-digit"] : ["en-US", "numeric"];
   return at.toDateString() === new Date().toDateString()
-    ? at.toLocaleTimeString(locale, {hour: "2-digit", minute: "2-digit"})
-    : at.toLocaleString(locale, {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});
+    ? at.toLocaleTimeString(locale, {hour, minute: "2-digit"})
+    : at.toLocaleString(locale, {day: "numeric", month: "short", hour, minute: "2-digit"});
 }
-function motionText(motion) {
-  return !motion ? "" : motion.active ? t("card.motionNow") : motion.last ? t("card.motionAt", {time: when(motion.last)}) : "";
+// Where a camera's video is on its way from Nest through NestUnifi to Protect. Each side is "ok", "broken" where the
+// fault is, or "waiting" where nothing can pass. The text says it in words, and fault whether it needs a look.
+function journey(cam, state) {
+  const seen = cam.recorder || {}, {motion} = cam;
+  const at = (nest, protect, text, fault = false) => ({nest, protect, text, fault});
+  if (cam.paused) return at("waiting", "waiting", t("card.isPaused"));
+  if (!cam.live && state.system.starting) return at("waiting", "waiting", t("card.waitNest"));
+  if (!state.bridge) return at("broken", "waiting", t("card.bridgeStopped"), true);
+  if (cam.live === null) return at("waiting", "waiting", t("card.unknown"));
+  if (!cam.live) return at("broken", "waiting", cam.parts ? t("card.noParts") : t("card.noNest"), true);
+  if (!seen.since && state.system.starting) return at("ok", "waiting", t("card.waitProtect"));
+  if (!cam.online) return at("ok", "broken", t("card.offNetwork"), true);
+  if (!seen.since) return at("ok", "broken", seen.last ? t("card.protectLeft", {time: when(seen.last * 1000)}) : t("card.protectMissing"), true);
+  return at("ok", "ok", !motion ? "" : motion.active ? t("card.motionNow") : !motion.listeners ? t("card.protectNoMotion")
+    : motion.last ? t("card.motionAt", {time: when(motion.last)}) : t("card.motionNone"));
+}
+function signalLine({nest, protect}) {
+  const line = make("div", undefined, "line"), said = {ok: t("card.lineOk"), broken: t("card.lineBroken"), waiting: t("card.lineWaiting")};
+  line.setAttribute("role", "img");
+  line.setAttribute("aria-label", t("card.line", {nest: said[nest], protect: said[protect]}));
+  line.append(make("span", "Nest"), make("i", undefined, nest), make("span", "NestUnifi"), make("i", undefined, protect), make("span", "Protect"));
+  return line;
+}
+function cardButton(cam, role, title, symbol, fn) {
+  const btn = button("", fn);
+  btn.title = title;
+  btn.setAttribute("aria-label", title);
+  btn.className = "icon-button";
+  btn.dataset.key = cam.id + " " + role;
+  btn.append(icon(symbol));
+  return btn;
+}
+// The camera's latest image, which also opens the live view. Its text shows as long as there is no image.
+// A mix shows the images of its cameras, in the places they have in its picture.
+function picture(cam) {
+  const frame = make("div", undefined, "still");
+  const parts = cam.parts ? cam.parts.map(name => devices.find(c => c.name === name)) : [cam];
+  frame.append(make("p", cam.paused ? t("card.paused") : t("card.noPicture")));
+  if (!cam.live) return frame;
+  frame.classList.add("open");
+  frame.onclick = () => watch(cam);
+  const tiles = make("div", undefined, parts.length > 1 ? "tiles" : undefined);
+  for (const part of parts) {
+    const still = make("img");
+    still.alt = "";
+    still.loading = "lazy";
+    still.onerror = () => { still.style.visibility = "hidden"; };
+    if (part && part.still && part.live) {
+      still.dataset.source = part.still;
+      still.src = part.still + "?" + stills;
+    } else still.style.visibility = "hidden";
+    tiles.append(still);
+  }
+  frame.append(tiles);
+  return frame;
 }
 function renderDevices() {
   const list = el("devices"), withStills = devices.some(c => c.still && c.live);
+  const focused = list.contains(document.activeElement) ? document.activeElement.dataset.key : undefined;
   list.replaceChildren();
   for (const cam of devices.filter(c => !filter || c.kind === filter)) {
-    const row = make("article", undefined, "device");
-    row.dataset.kind = cam.kind;
-    const [type,, symbol] = kinds[cam.kind] || kinds.CAMERA;
-    const head = make("div", undefined, "device-title");
-    const badge = make("span", undefined, "kind-icon");
-    badge.append(icon(symbol));
-    const title = make("div");
-    title.append(make("h3", cam.name), make("p", [cam.parts ? cam.parts.join(" + ") : cam.model || t(type), cam.ip, motionText(cam.motion)].filter(Boolean).join(" · ")));
-    head.append(badge, title);
-    const open = button("", () => watch(cam));
-    open.className = "stream-link";
-    open.setAttribute("aria-label", t("card.watchLabel", {name: cam.name}));
-    const footer = make("div", undefined, "device-footer");
-    const liveStatus = cam.paused ? t("card.paused") : cam.live === null ? t("card.liveUnknown") : cam.live ? t("card.live") : t("card.noSource");
-    const status = make("span", liveStatus, "status" + (cam.live ? " online" : cam.live === false && !cam.paused ? " fault" : ""));
-    status.title = cam.online ? t("card.onvifActive") : t("card.onvifOffline");
-    const play = make("span", undefined, "play-hint");
-    play.append(icon("play"), document.createTextNode(t("card.watch")));
-    const setup = button("", () => settings(cam));
-    setup.title = t("card.settingsFor", {name: cam.name});
-    setup.setAttribute("aria-label", setup.title);
-    setup.className = "icon-button setup";
-    setup.append(icon("gear-six"));
-    footer.append(status, play);
-    if (cam.live && !cam.paused) {
-      const share = button("", () => castTo(cam));
-      share.title = t("card.castTo", {name: cam.name});
-      share.setAttribute("aria-label", share.title);
-      share.className = "icon-button setup";
-      share.append(icon("screencast"));
-      footer.append(share);
-    }
-    footer.append(setup);
-    row.append(open, head, footer);
-    if (withStills) {
-      // The camera's latest image. A camera without one gets the empty frame, so every card is as tall.
-      // A mix shows the images of its cameras, in the places they have in its picture.
-      const frame = make("div", undefined, "still"), parts = cam.parts ? cam.parts.map(name => devices.find(c => c.name === name)) : [cam];
-      if (parts.length > 1) frame.classList.add("tiles");
-      for (const part of cam.live ? parts : []) {
-        const still = make("img");
-        still.alt = "";
-        still.loading = "lazy";
-        still.onerror = () => { still.style.visibility = "hidden"; };
-        if (part && part.still && part.live) {
-          still.dataset.source = part.still;
-          still.src = part.still + "?" + stills;
-        }
-        frame.append(still);
+    const card = make("article", undefined, "device"), way = journey(cam, lastState);
+    const head = make("div", undefined, "device-head"), title = make("div"), actions = make("div", undefined, "toolbar");
+    title.append(make("h2", cam.name), make("p", [cam.parts ? cam.parts.join(" + ") : cam.model || t((kinds[cam.kind] || kinds.CAMERA)[0]), cam.ip].filter(Boolean).join(" · ")));
+    if (!cam.paused) {
+      const main = cam.live || cam.parts ? button(t("card.watch"), () => watch(cam)) : button(t("action.test"), () => test(cam));
+      main.className = "primary";
+      main.dataset.key = cam.id + " main";
+      if (cam.live || cam.parts) {
+        main.setAttribute("aria-label", t("card.watchLabel", {name: cam.name}));
+        main.prepend(icon("play"));
       }
-      row.prepend(frame);
+      actions.append(main);
     }
-    list.append(row);
+    if (cam.live && !cam.paused) actions.append(cardButton(cam, "cast", t("card.castTo", {name: cam.name}), "screencast", () => castTo(cam)));
+    actions.append(cardButton(cam, "settings", t("card.settingsFor", {name: cam.name}), "gear-six", () => settings(cam)));
+    head.append(title, actions);
+    if (withStills) card.append(picture(cam));
+    card.append(head, signalLine(way));
+    if (way.text) card.append(make("p", way.text, way.fault ? "note fault" : "note"));
+    list.append(card);
   }
+  list.classList.toggle("single", list.children.length === 1);
   for (const btn of el("filters").children) btn.setAttribute("aria-pressed", String(btn.value === filter));
+  if (focused) [...list.querySelectorAll("button")].find(btn => btn.dataset.key === focused)?.focus();
 }
 // What Google's answer about the stored link means, and which setup step repairs it: the keys of the message and
 // of the repair button, and the step.
@@ -192,55 +215,104 @@ function attention({google, link_expires, events}) {
   return [t(text, {date: when(link_expires * 1000)}), fix ? t(fix) : "", step];
 }
 let repairStep = null, lastState = null;
+// The page's title: that everything works, or what needs attention first. Gives the title, what is below it, and
+// whether Health tells more.
+function headline(state) {
+  const {cameras, system} = state, active = cameras.filter(cam => !cam.paused);
+  const ways = active.map(cam => journey(cam, state)), faults = active.filter((_, i) => ways[i].fault);
+  const resting = cameras.length - active.length, paused = resting ? t("overview.paused", {count: resting}) : "";
+  if (!cameras.length) return [t("overview.none"), [t("overview.noneHint")]];
+  if (!active.length) return [t("overview.allPaused"), [t("overview.allPausedHint")]];
+  if (state.google === "revoked" || state.google === "client") return [t("overview.google"), []];
+  if (!state.bridge && faults.length) return [t("overview.bridgeStopped"), [t("overview.bridgeHint")], true];
+  const also = system.repeated ? t("overview.repeatsToo") : "";
+  if (faults.length === 1) return [t("overview.oneFault", {name: faults[0].name}), [ways.find(way => way.fault).text, also], true];
+  if (faults.length) {
+    const names = new Intl.ListFormat(lang === "nl" ? "nl-NL" : "en-US").format(faults.map(cam => cam.name));
+    return [t("overview.faults", {count: faults.length}), [names + ".", also], true];
+  }
+  if (system.repeated) return [t("overview.repeats"), [t("overview.repeatsHint")], true];
+  if (attention(state)) return [t("overview.google"), []];
+  if (ways.some(way => way.protect !== "ok")) {
+    return system.starting ? [t("overview.starting"), [t("overview.startingHint"), paused]] : [t("overview.unknown"), [t("overview.unknownHint"), paused]];
+  }
+  return [active.length === 2 ? t("overview.liveBoth") : t("overview.live", {count: active.length}), [t("overview.liveHint"), paused]];
+}
+// Changes a text only when it differs, so a screen reader announces only news.
+function say(node, text) {
+  if (node.textContent !== text) node.textContent = text;
+}
 function render(state) {
   lastState = state;
-  const {cameras, bridge, version, update} = state;
+  const {cameras, update} = state;
   el("update").hidden = !update;
   el("update").textContent = update ? t("update.available", {version: update}) : "";
   const problem = attention(state);
   el("health").hidden = !problem;
   if (problem) {
-    [el("healthText").textContent, el("healthFix").textContent, repairStep] = problem;
-    el("healthFix").hidden = repairStep === null;
+    const [text, fix, step] = problem;
+    say(el("healthText"), text);
+    el("healthFix").textContent = fix;
+    repairStep = step;
+    el("healthFix").hidden = step === null;
   }
+  const [title, below, more] = headline(state);
+  say(el("headline"), title);
+  say(el("overviewText"), below.filter(Boolean).join(" "));
+  el("overviewMore").hidden = !more;
   devices = cameras;
-  stills = Date.now();  // A new number makes the browser fetch every still again.
   if (!devices.some(c => c.kind === filter)) filter = "";
-  const filters = el("filters");
-  filters.replaceChildren();
-  for (const value of ["", ...Object.keys(kinds)]) {
-    const count = devices.filter(c => !value || c.kind === value).length;
-    if (!count && value) continue;
+  // Choosing a kind of device only makes sense with more than one of them.
+  const filters = el("filters"), present = Object.keys(kinds).filter(kind => devices.some(c => c.kind === kind));
+  filters.hidden = present.length < 2;
+  if (filters.hidden) filter = "";
+  filters.replaceChildren(...["", ...present].map(value => {
     const btn = button(value ? t(kinds[value][1]) : t("filter.all"), () => { filter = value; renderDevices(); });
     btn.value = value;
-    btn.append(make("span", String(count)));
-    filters.append(btn);
-  }
+    btn.append(make("span", String(devices.filter(c => !value || c.kind === value).length)));
+    return btn;
+  }));
   renderDevices();
-  message("summary", t("overview.devices", {count: cameras.length}));
-  message("endpoints", t("overview.onvifActive", {count: cameras.filter(c => c.online).length})
-    + (version && version !== "dev" ? " · " + t("overview.version", {version}) : ""));
-  showBridge(bridge);
-  el("overviewStatus").hidden = el("bridge").hidden = false;
 }
-// The badge in the header, seen on every screen. A language switch refreshes it from lastState.
-function showBridge(bridge) {
-  message("bridge", bridge ? t("overview.bridgeActive") : t("overview.bridgeStopped"));
-  el("bridge").classList.toggle("active", bridge);
-}
+const inSight = () => !document.hidden && !el("overview").hidden && el("access").hidden && !el("modal").open;
 // The stills follow the cameras while the overview is in sight. A camera makes a new one at most every ten seconds.
 setInterval(() => {
-  if (document.hidden || el("overview").hidden || el("modal").open) return;
-  const moment = Date.now();  // One for all, so a camera that is also in a mix is fetched once.
+  if (!inSight()) return;
+  const moment = stills = Date.now();  // One for all, so a camera that is also in a mix is fetched once.
   for (const still of document.querySelectorAll(".still img[data-source]")) {
     const next = new Image();
     next.onload = () => { still.src = next.src; still.style.visibility = ""; };
     next.src = still.dataset.source + "?" + moment;
   }
 }, 15000);
+// So does what the page says about them. It is drawn again only when something in it changed.
+let unreachable = false;
+async function follow() {
+  if (!inSight() || !lastState || el("refresh").disabled) return;
+  const turn = visit, epoch = modalEpoch, before = lastState;
+  const current = () => turn === visit && epoch === modalEpoch && before === lastState && inSight();
+  try {
+    const state = await api("list");
+    if (!current()) return;
+    if (unreachable) message("notice");
+    unreachable = false;
+    const shown = ({system: {load, ...system}, ...rest}) => JSON.stringify([system, rest]);
+    if (shown(state) !== shown(lastState)) render(state);
+  } catch (e) {
+    if (!current()) return;
+    unreachable = true;
+    message("notice", e.message, true);
+  }
+}
+setInterval(follow, 30000);
+document.addEventListener("visibilitychange", follow);
 async function refresh() {
   el("refresh").disabled = true;
-  try { render(await api("list")); } finally { el("refresh").disabled = false; }
+  try {
+    const state = await api("list");
+    stills = Date.now();  // A new number makes the browser fetch every still again.
+    render(state);
+  } finally { el("refresh").disabled = false; }
 }
 let submitAction;
 let modalEpoch = 0;
@@ -494,7 +566,7 @@ async function test(cam) {
     }
   } catch (e) { if (epoch === modalEpoch) message("modalMessage", e.message, true); }
 }
-// Five seconds of motion of our own. It shows whether the recorder hears this camera, apart from Google.
+// Five seconds of motion of our own. It shows whether Protect hears this camera, apart from Google.
 async function motionTest(cam) {
   const epoch = modal(t("motion.title"));
   el("fields").append(make("strong", cam.name), make("p", t("motion.explain")));
@@ -873,7 +945,7 @@ function renderBackup(s) {
     download(t("backup.diagnose"), "diagnose", "diagnose"), note);
 }
 // Several cameras side by side in one picture, with the sound of all of them in one track: first to look at, then
-// as a camera of its own that a recorder can adopt.
+// as a camera of its own that Protect can adopt.
 function showMix() {
   const form = el("mixForm"), note = make("p", undefined, "message"), row = submit(t("mix.add"));
   note.setAttribute("role", "status");
@@ -918,7 +990,7 @@ function showMix() {
   };
   show("mix");
 }
-// How everything is doing: NestUnifi itself, then for each camera Google's side and the recorder's. What needs a look
+// How everything is doing: NestUnifi itself, then for each camera Google's side and Protect's. What needs a look
 // stands out in color, and says so in words.
 function duration(seconds) {
   return seconds < 120 ? t("system.seconds", {count: seconds}) : t("system.minutes", {count: Math.round(seconds / 60)});
@@ -953,9 +1025,9 @@ function cameraFacts(cam) {
 const parts = {bridge: "system.bridge", media: "system.media", worker: "system.worker", web: "system.web"};
 function renderSystem(state) {
   lastState = state;
-  showBridge(state.bridge);
   const {system, cameras} = state, {load, together} = system, problem = attention(state);
   el("systemPeriod").textContent = system.started ? t("system.period", {time: when(system.started * 1000)}) : "";
+  if (state.version && state.version !== "dev") el("systemPeriod").append(" " + t("system.version", {version: state.version}));
   const restarted = Object.keys(parts).filter(name => system.services[name]?.restarts);
   const rows = [
     [t("system.google"), [problem ? problem[0] : state.google ? t("system.googleFine") : t("system.googleNone")], problem || !state.google],
@@ -980,7 +1052,7 @@ async function showSystem() {
   } catch (e) { message("systemNotice", e.message, true); }
   finally { el("systemRefresh").disabled = false; }
 }
-el("menuHealth").onclick = el("systemRefresh").onclick = showSystem;
+el("overviewMore").onclick = el("menuHealth").onclick = el("systemRefresh").onclick = showSystem;
 el("openMix").onclick = showMix;
 el("menuCameras").onclick = el("mixClose").onclick = () => showOverview().catch(e => message("notice", e.message, true));
 // One page at a time, with its place in the menu marked. Combining belongs to the cameras. Nothing shows while the
@@ -1030,7 +1102,6 @@ function switchLanguage(code) {
   try { localStorage.setItem("nestunifi-language", lang); } catch {}
   translatePage();
   if (el("modal").open && !el("cancel").disabled) el("modal").close();
-  if (lastState) showBridge(lastState.bridge);
   if (!el("overview").hidden && lastState) render(lastState);
   if (!el("setup").hidden && setupState) {
     el("notify").replaceChildren();  // Built once otherwise, see renderNotify.
@@ -1047,7 +1118,7 @@ let accessState = {claimed: true, ready: true};
 function showAccess(state = {claimed: true, ready: true}) {
   accessState = state;
   setupState = undefined;
-  for (const id of ["setup", "overview", "mix", "system", "bridge", "menu", "signOut"]) el(id).hidden = true;
+  for (const id of ["setup", "overview", "mix", "system", "menu", "signOut"]) el(id).hidden = true;
   if (el("modal").open) el("modal").close();
   el("access").hidden = false;
   if (!state.claimed && !state.ready) {

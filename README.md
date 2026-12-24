@@ -126,9 +126,11 @@ De naam van de interface vind je met `ip -4 route show default`, achter het woor
   zwart tot ze terug is.
 - **Pauzeren.** Een gepauzeerde camera vraagt geen beeld meer op bij Google en verdwijnt uit je netwerk, tot je
   haar hervat. Naam, adres en wachtwoord blijven bewaard.
-- **Toestand.** De pagina Toestand laat zien waar een probleem zit: per camera of het beeld van
-  Google loopt en hoe vaak je recorder losliet, en voor NestUnifi zelf de koppeling met Google, herstarts en
-  belasting. Laat de recorder meerdere camera's tegelijk los, dan ligt het waarschijnlijk aan de recorder. Gebeurt
+- **Waar zit het probleem?** Onder elke camera loopt een lijn van Nest via NestUnifi naar Protect. Ze breekt waar het
+  misgaat, en de tekst eronder zegt wat er mis is. De pagina houdt zichzelf bij zolang ze openstaat.
+- **Toestand.** De pagina Toestand vertelt meer: per camera of het beeld van
+  Google loopt en hoe vaak Protect losliet, en voor NestUnifi zelf de koppeling met Google, herstarts en
+  belasting. Laat Protect meerdere camera's tegelijk los, dan ligt het waarschijnlijk aan Protect. Gebeurt
   dat drie keer binnen een uur, dan hoor je dat via de webhook, bij de storingen. De telling begint opnieuw met
   de container.
 - **Een probleem melden.** Op de pagina Installatie download je een diagnosebestand met de versie, de toestand van elk

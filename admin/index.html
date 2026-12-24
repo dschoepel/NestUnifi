@@ -22,7 +22,6 @@
           ><button type="button" id="menuSetup" data-i18n="nav.setup">Setup</button>
         </nav>
         <div class="toolbar">
-          <span id="bridge" class="pill" hidden></span>
           <select id="language" class="language" aria-label="Language" data-i18n-aria-label="header.language">
             <option value="en" lang="en">English</option>
             <option value="nl" lang="nl">Nederlands</option>
@@ -88,9 +87,12 @@
       </section>
       <section id="overview">
         <div class="section-head">
-          <div>
-            <h1 data-i18n="overview.title">Camera overview</h1>
-            <p class="overview-status" id="overviewStatus" hidden><span id="summary"></span> · <span id="endpoints"></span></p>
+          <div aria-live="polite">
+            <h1 id="headline" data-i18n="overview.title">Camera overview</h1>
+            <p class="overview-status">
+              <span id="overviewText"></span>
+              <button class="link" type="button" id="overviewMore" data-i18n="overview.seeHealth" hidden>See Health</button>
+            </p>
           </div>
           <div class="toolbar">
             <button class="quiet" id="openMix" title="Combine cameras into one picture" data-i18n="overview.mix" data-i18n-title="overview.mixTitle">Combine</button

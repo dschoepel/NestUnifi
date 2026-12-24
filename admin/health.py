@@ -11,6 +11,7 @@ STAYED = 10  # A recorder that was connected for fewer seconds than this only ha
 SETTLE = 3   # Services report through separate pipes, so what caused a disconnect may be read just after it.
 CAUSE = 10   # Seconds in which an interruption of our own explains a disconnect that follows it.
 OFTEN, HOUR = 3, 3600  # Losing the recorder together this many times within an hour is worth a message.
+STARTUP = 180  # Seconds after a start in which a missing connection is no problem yet.
 TOGETHER = 5  # Cameras that lose their recorder within this many seconds of the first lose it as one event.
 CGROUP = Path("/sys/fs/cgroup")
 
@@ -73,6 +74,11 @@ class Recorders:
                 together[-1][1].add(event["stream"])
             return {"cameras": cameras,
                     "together": [{"at": int(at), "cameras": len(streams)} for at, streams in together if len(streams) > 1]}
+
+
+def starting(started, now):
+    """Whether NestUnifi started so recently that cameras and Protect may still be connecting."""
+    return started is not None and now - started < STARTUP
 
 
 def repeated(together, now):

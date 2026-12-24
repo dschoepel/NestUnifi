@@ -43,7 +43,7 @@ PATTERNS = [(code, re.compile(pattern, re.S)) for code, pattern in [
     ("noVideo", r"De bridge ontvangt geen video van (?P<name>.+)\."),
     # Test motion.
     ("motionOff", r"Bewegingsmeldingen staan voor (?P<name>.+) niet aan\. Rond eerst stap 2 van de installatie af\."),
-    ("motionNoListener", r"Geen recorder luistert naar bewegingsmeldingen van (?P<name>.+)\. "
+    ("motionNoListener", r"Protect luistert niet naar bewegingsmeldingen van (?P<name>.+)\. "
                          r"Adopteer de camera in UniFi Protect en probeer het daarna opnieuw\."),
     ("motionBusy", r"Bij (?P<name>.+) is op dit moment al beweging\. Kijk in Protect of die in de tijdlijn staat\."),
     ("motionRefused", r"De virtuele camera nam de testbeweging niet aan\."),

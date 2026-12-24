@@ -78,6 +78,12 @@ class Recorders(unittest.TestCase):
         self.assertFalse(health.repeated([], 0))
 
 
+class Starting(unittest.TestCase):
+    def test_a_missing_connection_is_no_problem_right_after_a_start(self):
+        self.assertEqual([health.starting(started, 1000) for started in (None, 1000, 1000 - health.STARTUP + 1, 1000 - health.STARTUP)],
+                         [False, True, True, False])
+
+
 class Supervisor(unittest.TestCase):
     CAM = {"mac": "02:00:00:00:00:01", "name": "Tuin", "uuid": "a", "ports": {"soap": 18081},
            "streams": [{"rtsp": "rtsp://mediamtx:8554/cam-tuin"}]}

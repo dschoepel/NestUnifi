@@ -254,14 +254,14 @@ def motion(address):
 
 
 def motion_test(req):
-    """A five-second motion of our own, to see whether the recorder hears this camera."""
+    """A five-second motion of our own, to see whether Protect hears this camera."""
     cam = camera(read(ONVIF), req.get("id"))
     address = motion_addresses(read(BRIDGE)).get(cam["mac"].lower())
     before = motion(address)
     if before is None:
         raise Problem("Bewegingsmeldingen staan voor " + display(cam) + " niet aan. Rond eerst stap 2 van de installatie af.")
     if not before.get("listeners"):
-        raise Problem("Geen recorder luistert naar bewegingsmeldingen van " + display(cam) +
+        raise Problem("Protect luistert niet naar bewegingsmeldingen van " + display(cam) +
                       ". Adopteer de camera in UniFi Protect en probeer het daarna opnieuw.")
     status, _ = camera_call(address, "POST", "/trigger/motion?state=test")
     if status == 409:
@@ -396,7 +396,7 @@ def status():
 def system(state):
     """What the health page and the diagnostics tell about NestUnifi as a whole."""
     together = state.get("recorders", {}).get("together", [])
-    return {"started": state.get("started"), "services": state.get("services", {}), "load": load.now(time.monotonic()),
+    return {"started": state.get("started"), "starting": health.starting(state.get("started"), time.time()), "services": state.get("services", {}), "load": load.now(time.monotonic()),
             "together": together, "repeated": health.repeated(together, time.time())}
 
 
@@ -1163,8 +1163,8 @@ def health_problems():
                 or video.get(stream_path(cam), {}).get("state") not in (None, "live", "renewing")):
             problems["camera:" + cam["uuid"]] = (display(cam) + " geeft geen beeld.", display(cam) + " geeft weer beeld.")
     if system(state)["repeated"]:
-        problems["recorder"] = ("De recorder heeft binnen een uur minstens drie keer meerdere camera's tegelijk losgelaten. "
-                                "Het beeld van NestUnifi liep door, dus kijk naar de recorder zelf.", None)
+        problems["recorder"] = ("Protect heeft binnen een uur minstens drie keer meerdere camera's tegelijk losgelaten. "
+                                "Het beeld van NestUnifi liep door, dus kijk naar Protect zelf.", None)
     update = newer_version()
     if update:
         problems["update:" + update] = ("NestUnifi %s is beschikbaar. Draai sh install.sh opnieuw om bij te werken." % update, None)

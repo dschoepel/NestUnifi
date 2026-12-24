@@ -290,7 +290,7 @@
   "cameras.adding": "Adding…",
   "cameras.pickOne": "Choose at least one device.",
   "cameras.progress": "Adding {name} ({index} of {total}). This takes about a minute per camera…",
-  "cameras.added": "Cameras added. In UniFi Protect, under Settings → System, turn on Third-Party Cameras and adopt them with username {username} and the password you just chose.",
+  "cameras.added": "Cameras added. In UniFi Protect's settings, under Advanced, turn on Discover 3rd-Party Cameras, then adopt them with username {username} and the password you just chose.",
   "cameras.wiredNote": "Use cameras with a fixed power supply. The bridge streams continuously, so a battery camera drains quickly.",
   "steps.client": "Google Cloud project and sign-in app",
   "steps.cloud": "Set up Google Cloud automatically",

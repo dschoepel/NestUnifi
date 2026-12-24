@@ -88,6 +88,8 @@ De naam van de interface vind je met `ip -4 route show default`, achter het woor
   open in je router. Wil je de pagina van buitenaf of via https bereiken, zet haar dan achter een reverse proxy en
   zet die hostnaam in `NESTUNIFI_HOSTNAMES`. Vraagt die proxy zelf om een aanmelding, laat `/cast/` dan door, anders
   werkt casten niet meer: een tv kan zich niet aanmelden.
+- **Toont Protect de camera's niet?** Zet in de instellingen van Protect, onder Advanced, Discover 3rd-Party Cameras
+  aan. Protect 7.4 noemt het een Labs-functie, dus de naam of plek kan veranderen.
 - **Vaste adressen.** Elke camera vraagt zelf een adres aan bij je router, en na een herstart hetzelfde adres
   opnieuw. De meeste routers geven het dan terug, zodat Protect de camera's terugvindt. Wil je zekerheid, leg
   de adressen dan ook in je router vast.
